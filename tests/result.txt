@@ -115,12 +115,12 @@ PASS control body size strict
 PASS restart resets ephemeral result
 PASS 30/30 PingBook
 PASS aggregate counters distinguish transport and final receipts
-PASS cifrado y descifrado sintético
-PASS rechazo de manipulación
-PASS deduplicación de texto
-PASS fragmentación BLE sintética
+PASS cifrado y descifrado sint?tico
+PASS rechazo de manipulaci?n
+PASS deduplicaci?n de texto
+PASS fragmentaci?n BLE sint?tica
 PASS ping A-B-C simulado
-5/5 comprobaciones sintéticas. No prueban radio física, alcance ni seguridad completa.
+5/5 comprobaciones sint?ticas. No prueban radio f?sica, alcance ni seguridad completa.
 PASS runtime self-test succeeds
 PASS local audit distinguishes authenticated text from opaque relay
 PASS idle control leaves four data slots and transit still travels
@@ -141,3 +141,21 @@ PASS expiry counted once even when status expires it
 PASS overlap defers outgoing with wider random delay
 PASS audit distinguishes transport from authenticated response
 PASS 17/17 BatchPolicy
+PASS legacy public code accepted
+PASS optional empty name shares code only
+PASS trim and Unicode round trip
+PASS identity preserved
+PASS Windows line endings
+PASS non BMP avatar initial
+PASS code point limit
+PASS overlong name rejected
+PASS newlines rejected
+PASS bidi override rejected
+PASS unpaired surrogate rejected
+PASS overlong about rejected
+PASS extra fields rejected
+PASS malformed UTF-8 rejected
+PASS noncanonical name rejected
+PASS invalid public key rejected
+PASS card has no about field
+PASS 17/17 profile cards
