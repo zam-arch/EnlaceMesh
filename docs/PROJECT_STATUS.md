@@ -1,3 +1,9 @@
+# Estado v0.2.6
+
+- Base v0.2.5, commit 10968f8. Rediseño de chats y auditoría técnica local. No se modificó el protocolo BLE/Mesh ni la identidad.
+- Pruebas Java: 123 previas, 5 comprobaciones sintéticas dentro de auditoría, y 3 comprobaciones del nuevo test (contadores, ejecución del autotest e integridad local). Ver tests/result.txt. No compilación Android ni prueba física en este entorno.
+- Hallazgos y plan de validación: docs/AUDIT.md. Pendiente prueba v0.2.5/v0.2.6 en teléfonos, alcance A–B–C, cola e historial separados, servicio de fondo y publicación.
+
 # Estado de Enlace Mesh — 2026-11-30
 
 - v0.2.5: implementación experimental de Ping Mesh en la rama feature/ping-mesh. Base v0.2.4 (5675824). No había commits posteriores de Claude en la rama al iniciar.

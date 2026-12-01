@@ -114,3 +114,12 @@ PASS text unaffected by control saturation
 PASS control body size strict
 PASS restart resets ephemeral result
 PASS 30/30 PingBook
+PASS aggregate counters distinguish transport and final receipts
+PASS cifrado y descifrado sint?tico
+PASS rechazo de manipulaci?n
+PASS deduplicaci?n de texto
+PASS fragmentaci?n BLE sint?tica
+PASS ping A-B-C simulado
+5/5 comprobaciones sint?ticas. No prueban radio f?sica, alcance ni seguridad completa.
+PASS runtime self-test succeeds
+PASS local audit distinguishes authenticated text from opaque relay
