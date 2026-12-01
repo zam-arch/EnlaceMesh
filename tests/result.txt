@@ -159,3 +159,16 @@ PASS noncanonical name rejected
 PASS invalid public key rejected
 PASS card has no about field
 PASS 17/17 profile cards
+PASS short chat no scroll
+PASS scroll range
+PASS follow near bottom
+PASS preserve reading older messages
+PASS explicit send or open follows bottom
+PASS preserve position after append
+PASS clamp after expiry
+PASS follow new bottom
+PASS append preserves existing views
+PASS receipt-only preserves existing views
+PASS reordered history rebuilds
+PASS expired history rebuilds
+PASS 12/12 ChatViewport

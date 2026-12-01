@@ -1,3 +1,10 @@
+# v0.2.9 — teclado y estabilidad de chat
+
+- Se elimina el desplazamiento `fullScroll(FOCUS_DOWN)` durante las actualizaciones BLE: podía transferir el foco del editor a las burbujas. El desplazamiento usa coordenadas después del layout, sin solicitar foco ni mostrar/ocultar el teclado.
+- Los recibos actualizan solo el pie de la burbuja; los mensajes nuevos se anexan cuando conservan el orden. Si cambia el contacto o expira/reordena el historial, se reconstruye solo el listado. Se conserva la posición al leer mensajes antiguos; al enviar o abrir chat se sigue el final. Se cancela el desplazamiento pendiente al salir.
+- Diagnóstico local registra foco del editor y visibilidad del teclado (API 30+), sin contenido escrito. Sin cambios en BLE, protocolo, datos, perfil ni firma.
+- Validación local: 165 comprobaciones Java anteriores y 12 nuevas de política de viewport (ver tests/result.txt); no simulan IME ni prueban Android real. Compilar con `.\COMPILAR.cmd` y probar escribir sin enviar mientras el otro teléfono envía mensajes, llegan recibos, se ejecuta ping y se reconecta BLE. Confirmar cursor, borrador y teclado; comprobar que Atrás sí oculta el teclado y que se puede desplazar/seleccionar texto. Si falla, copiar diagnóstico y modelo de teclado.
+
 # v0.2.8 — perfil personal y navegación
 
 - Chats, Red y Perfil son pantallas separadas. El acceso de red y diagnóstico queda en Red y en el menú; el acceso al perfil también aparece en la cabecera. El chat individual y Ping Mesh se conservan.
