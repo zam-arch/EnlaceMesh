@@ -12,6 +12,8 @@ import javax.crypto.spec.*;
 final class Mesh {
     static final int MAX_TEXT=512, MAX_PACKET=1024, MAX_QUEUE=160;
     static final long LIFE=48*60*60*1000L, SKEW=10*60*1000L;
+    static final long PING_LIFE=120_000L, PING_SKEW=30_000L;
+    static boolean control(int kind){return kind==3||kind==4;}
     static final SecureRandom RNG=new SecureRandom();
     static final Base64.Encoder B64=Base64.getUrlEncoder().withoutPadding();
     static final Base64.Decoder DEC=Base64.getUrlDecoder();
@@ -41,11 +43,11 @@ final class Mesh {
     static final class Packet {
         final UUID uid; final long created; final int kind; final PublicKey from; final byte[] to,nonce,header,body,raw;
         Packet(UUID u,long t,int k,PublicKey f,byte[] d,byte[] n,byte[] h,byte[] b,byte[] r){uid=u;created=t;kind=k;from=f;to=d;nonce=n;header=h;body=b;raw=r;}
-        boolean live(long now){return created>=now-LIFE && created<=now+SKEW;}
+        boolean live(long now){return created>=now-(control(kind)?PING_LIFE:LIFE) && created<=now+(control(kind)?PING_SKEW:SKEW);}
         boolean addressed(PublicKey p) throws GeneralSecurityException{return MessageDigest.isEqual(to,id(p));}
     }
     static Packet seal(KeyPair from,PublicKey to,int kind,byte[] body,long now) throws Exception {
-        if(kind!=1&&kind!=2||body.length==0||body.length>MAX_TEXT||kind==2&&body.length!=16)throw new IOException("Tamaño/tipo inválido");
+        if(kind<1||kind>4||body.length==0||body.length>MAX_TEXT||kind!=1&&body.length!=16)throw new IOException("Tamaño/tipo inválido");
         UUID uid=UUID.randomUUID();byte[] nonce=new byte[12];RNG.nextBytes(nonce);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();DataOutputStream d=new DataOutputStream(bytes);
         d.writeByte(2);d.writeByte(kind);d.writeLong(uid.getMostSignificantBits());d.writeLong(uid.getLeastSignificantBits());d.writeLong(now);d.write(from.getPublic().getEncoded());d.write(id(to));d.write(nonce);d.flush();byte[] header=bytes.toByteArray();
@@ -53,9 +55,9 @@ final class Mesh {
     }
     static Packet parse(byte[] raw) throws Exception {
         if(raw.length<162||raw.length>MAX_PACKET)throw new IOException("Paquete inválido");
-        DataInputStream in=new DataInputStream(new ByteArrayInputStream(raw));if(in.readUnsignedByte()!=2)throw new IOException("Versión");int kind=in.readUnsignedByte();if(kind!=1&&kind!=2)throw new IOException("Tipo");
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(raw));if(in.readUnsignedByte()!=2)throw new IOException("Versión");int kind=in.readUnsignedByte();if(kind<1||kind>4)throw new IOException("Tipo");
         UUID u=new UUID(in.readLong(),in.readLong());long t=in.readLong();byte[] f=new byte[91],to=new byte[16],nonce=new byte[12];in.readFully(f);in.readFully(to);in.readFully(nonce);int h=raw.length-in.available();byte[] body=new byte[in.available()];in.readFully(body);
-        if(body.length<17||body.length>MAX_TEXT+16||kind==2&&body.length!=32)throw new IOException("Contenido inválido");return new Packet(u,t,kind,publicKey(f),to,nonce,Arrays.copyOf(raw,h),body,raw.clone());
+        if(body.length<17||body.length>MAX_TEXT+16||kind!=1&&body.length!=32)throw new IOException("Contenido inválido");return new Packet(u,t,kind,publicKey(f),to,nonce,Arrays.copyOf(raw,h),body,raw.clone());
     }
     static byte[] open(Packet p,KeyPair me,PublicKey other) throws Exception {
         boolean incoming=p.addressed(me.getPublic())&&Arrays.equals(other.getEncoded(),p.from.getEncoded());
@@ -68,7 +70,7 @@ final class Mesh {
     static final class Queue {
         final LinkedHashMap<UUID,Packet> entries=new LinkedHashMap<>();
         void prune(long now){entries.values().removeIf(p->!p.live(now));}
-        boolean add(Packet p,long now){prune(now);if(!p.live(now)||entries.containsKey(p.uid)||entries.size()>=MAX_QUEUE)return false;entries.put(p.uid,p);return true;}
+        boolean add(Packet p,long now){prune(now);if(control(p.kind)||!p.live(now)||entries.containsKey(p.uid)||entries.size()>=MAX_QUEUE)return false;entries.put(p.uid,p);return true;}
     }
     /** Legacy chunks remain wire compatible; fast inbox allows up to 244 bytes. */
     static List<byte[]> chunks(byte[] frame){return chunks(frame,20);}

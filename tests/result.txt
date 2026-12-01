@@ -83,3 +83,34 @@ PASS exact confirmation 244/0
 PASS exact confirmation 244/1
 PASS final recipient receipt returns in same simulated session
 PASS 23/23 pull stream
+PASS probe starts without route
+PASS valid PING envelope
+PASS single active probe
+PASS probe excluded from persistent text queue
+PASS full text batch leaves no control slot
+PASS one spare control slot
+PASS B stores encrypted probe
+PASS relay deduplicates
+PASS relay cannot decrypt challenge
+PASS unknown contact cannot trigger reply
+PASS C authenticates and responds
+PASS PONG envelope
+PASS duplicate request does not create reply storm
+PASS wrong peer cannot satisfy probe
+PASS wrong challenge rejected
+PASS tampered PONG rejected
+PASS B stores encrypted return
+PASS A receives authenticated multi-hop response
+PASS monotonic RTT and request removed
+PASS duplicate response ignored
+PASS global cooldown
+PASS new probe after cooldown
+PASS timeout removes request
+PASS late response cannot satisfy expired probe
+PASS control short expiry
+PASS relay control pruned
+PASS relay control capacity bounded
+PASS text unaffected by control saturation
+PASS control body size strict
+PASS restart resets ephemeral result
+PASS 30/30 PingBook

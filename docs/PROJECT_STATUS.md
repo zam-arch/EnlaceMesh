@@ -1,10 +1,9 @@
-# Estado de traspaso — 2026-11-30
+# Estado de Enlace Mesh — 2026-11-30
 
-- Base oficial importada: v0.2.4. El código de Android, scripts y pruebas proceden del ZIP de traspaso. `docs/EnlaceMesh-codigo-v0.2.4-Claude.txt` es una copia textual de referencia, no la fuente a editar.
-- Confirmado físicamente en versiones anteriores: mensajes BLE directos sin Internet ni emparejamiento; bloque 244 B en v0.2.3. Pendiente validar recuperación completa y retorno bidireccional de v0.2.4 en Android.
-- Evidencia registrada en el traspaso: 93/93 comprobaciones Java (13 Wire, 27 Mesh, 10 PeerSchedule, 20 RadioPolicy, 23 PullStream). No son pruebas físicas ni compilación de APK. Ver `tests/result.txt` y `docs/pruebas-traspaso.txt`.
-- Siguiente trabajo: implementar Ping Mesh v0.2.5 en rama `feature/ping-mesh`; no incorporar código parcial de Claude sin revisarlo. Probar PING/PONG autenticado, RTT, pérdida de ruta, reintentos, expiración, duplicados y prioridad del texto. Prueba física con dos móviles y después tres nodos sin enlace A-C directo.
-- Pendiente: servicio en segundo plano, seguridad auditada, historial robusto, QR, interfaz Material 3, grupos, multimedia, pruebas urbanas y publicación. No utilizar como sistema de emergencia ni para información sensible hasta la validación correspondiente.
-- No se ha creado clave de publicación ni se ha generado AAB. No guardar claves, contraseñas, APK, datos personales ni local.properties en Git.
-
-Este repositorio sustituye la transferencia manual de ZIP como fuente compartida. Mantener una sola historia y documentar el SHA de cada entrega. No confundir el código de referencia con el código que se está editando.
+- v0.2.5: implementación experimental de Ping Mesh en la rama feature/ping-mesh. Base v0.2.4 (5675824). No había commits posteriores de Claude en la rama al iniciar.
+- Pruebas locales Java: 123 comprobaciones (93 previas + 30 PingBook); resultados en tests/result.txt. No se ha compilado Android ni validado físicamente esta versión.
+- Confirmado por el usuario en versiones previas: BLE sin Internet ni emparejamiento; bloques de 244 bytes en v0.2.3. Pendiente validación bidireccional física de v0.2.4/v0.2.5.
+- Ping: reto y respuesta autenticados, RTT monotónico, cola independiente volátil, límites y expiración. No es medición de distancia ni prueba de presencia continua; no cuenta saltos. Todos los nodos deben actualizarse; ambos extremos deben guardar sus códigos públicos mutuamente. Ver README.
+- Siguiente: compilar con SDK del usuario y probar dos teléfonos en modo avión con Bluetooth, luego 3 teléfonos sin enlace directo A-C. Evaluar recuperación de mensajes, RTT y diagnóstico de ambos extremos. Mantener app abierta hasta implementar servicio de fondo.
+- Pendiente: auditoría de seguridad, funcionamiento en segundo plano, historial robusto, QR, Material 3, grupos, multimedia, pruebas urbanas, APK/AAB release firmado y publicación. No introducir Firebase obligatorio, publicidad ni suscripciones.
+- Repositorio público desde 30 de noviembre de 2026. No subir claves, contraseñas, tokens, APK ni datos personales. No gastar GitHub Actions sin necesidad. No se ha integrado código parcial no entregado de Claude.
