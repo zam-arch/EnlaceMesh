@@ -172,3 +172,22 @@ PASS receipt-only preserves existing views
 PASS reordered history rebuilds
 PASS expired history rebuilds
 PASS 12/12 ChatViewport
+PASS scan transient errors
+PASS scan unsupported stops
+PASS scan resource and throttle retry
+PASS advertise permanent errors stop
+PASS advertise transient errors
+PASS first retry avoids scan start throttling
+PASS backoff increases
+PASS backoff capped
+PASS bounded attempt 1
+PASS bounded attempt 2
+PASS bounded attempt 3
+PASS bounded attempt 4
+PASS bounded attempt 5
+PASS bounded attempt 6
+PASS retry stops after cap
+PASS advertising independent from scanning
+PASS healthy discovery resets backoff
+PASS audit separates discovery from sessions
+PASS 18/18 DiscoveryRecovery

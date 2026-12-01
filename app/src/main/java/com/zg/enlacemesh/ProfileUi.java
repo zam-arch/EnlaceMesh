@@ -26,7 +26,7 @@ final class ProfileUi {
         Button share=a.btn("Compartir tarjeta de contacto",false);share.setOnClickListener(v->share());add(body,share,8);
         TextView privacy=a.txt("PRIVACIDAD",12,a.ACCENT);privacy.setPadding(0,a.dp(24),0,a.dp(6));body.addView(privacy);
         body.addView(a.txt("Tu nombre y descripción se guardan en este dispositivo. La tarjeta comparte el nombre y el código solo cuando tú lo eliges. La descripción no sale del teléfono. El nombre no está verificado; tus contactos pueden poner su propio alias.",14,a.MUTED));
-        TextView version=a.txt("Enlace Mesh · v0.2.9 · Sin Internet obligatorio",12,a.MUTED);add(body,version,24);
+        TextView version=a.txt("Enlace Mesh · v0.3.0 · Sin Internet obligatorio",12,a.MUTED);add(body,version,24);
     }
     void add(LinearLayout parent,View child,int top){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=a.dp(top);parent.addView(child,p);}
     String savedName(){return a.store==null?"":a.store.prefs.getString("profile_name","");}

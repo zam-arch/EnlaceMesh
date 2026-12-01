@@ -40,8 +40,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Gradle fallo. Revisa el error anterior.' }
     $apk = Join-Path $PSScriptRoot 'app\build\outputs\apk\debug\app-debug.apk'
     if (!(Test-Path $apk)) { throw 'No se encontro el APK.' }
-    Copy-Item $apk (Join-Path $PSScriptRoot 'EnlaceMesh-v0.2.9-debug.apk') -Force
-    Write-Host "APK: $PSScriptRoot\EnlaceMesh-v0.2.9-debug.apk" -ForegroundColor Green
+    Copy-Item $apk (Join-Path $PSScriptRoot 'EnlaceMesh-v0.3.0-debug.apk') -Force
+    Write-Host "APK: $PSScriptRoot\EnlaceMesh-v0.3.0-debug.apk" -ForegroundColor Green
     Get-FileHash $apk -Algorithm SHA256
 } catch {
     Write-Host $_ -ForegroundColor Red

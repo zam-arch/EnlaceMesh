@@ -1,3 +1,13 @@
+# v0.3.0 — recuperación del descubrimiento BLE
+
+- Base v0.2.9 (9ff7c25). Se estudiaron BluetoothConnectionManager.kt, BluetoothGattClientManager.kt y BluetoothGattServerManager.kt de permissionlesstech/bitchat-android. Referencia de arquitectura; implementación propia Java, sin copiar código GPL. README y LICENSE.md de Android discrepan (dominio público frente a GPLv3).
+- Recuperación de errores explícitos de escaneo y anuncio con callbacks por intento, espera de 35/70/120 s y hasta seis reintentos consecutivos por componente. Un resultado válido de búsqueda o anuncio iniciado reinicia su contador. Sin reiniciar por mera ausencia de vecinos. Permiso revocado y errores permanentes requieren intervención. No se garantiza recuperación de fallos silenciosos de la radio.
+- Las conexiones entrantes vencidas solicitan cierre GATT y limpian fragmentos; se rechazan escrituras sin sesión registrada. Auditoría contabiliza reintentos programados, descubrimiento detenido y entradas vencidas, separados de sesiones completadas.
+- Sin cambios de formato, cifrado, identidad, historial, perfil, Ping Mesh ni UI salvo versión. Mismos permisos y firma local.
+- Java: 195 comprobaciones ejecutadas, 18 nuevas de recuperación. No se compiló Android ni se probaron callbacks reales, errores 133 ni operación con pantalla apagada. Ver tests/result.txt.
+- Probar dos teléfonos actualizados sin desinstalar: 10 mensajes por sentido, 3 pings, separar y acercar; probar desactivar/reactivar red y copiar auditoría de ambos. No forzar errores de Bluetooth mediante cambios del sistema. La recuperación de errores explícitos no garantiza corregir todos los fallos GATT.
+- Siguiente etapa: servicio de primer plano con notificación y ciclo de vida independiente de Activity; después cola/historial separados, retransmisión acotada y pruebas físicas A-B-C. No introducir Nostr ni Internet obligatorio.
+
 # v0.2.9 — teclado y estabilidad de chat
 
 - Se elimina el desplazamiento `fullScroll(FOCUS_DOWN)` durante las actualizaciones BLE: podía transferir el foco del editor a las burbujas. El desplazamiento usa coordenadas después del layout, sin solicitar foco ni mostrar/ocultar el teclado.
