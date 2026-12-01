@@ -1,0 +1,85 @@
+PASS: 13 protocol assertions
+PASS contact code roundtrip
+PASS recipient decrypts
+PASS sender history decrypts
+PASS relay cannot decrypt
+PASS wrong sender rejected
+PASS ciphertext tamper rejected
+PASS header tamper rejected
+PASS A queues while offline
+PASS B stores after meeting A
+PASS B rejects duplicate
+PASS C receives later from B with no A-C link
+PASS C decrypts multi-hop message
+PASS B stores return receipt
+PASS A verifies final receipt
+PASS B cannot read receipt
+PASS expiry enforced
+PASS expired queue cleared
+PASS future packet rejected
+PASS maximum payload fragmentation
+PASS oversized text rejected
+PASS missing first fragment rejected
+PASS out-of-order fragment rejected
+PASS identity fragmentation
+PASS oversized wire rejected
+PASS invalid contact rejected
+PASS randomized encryption
+PASS queue bound enforced
+PASS 27/27
+PASS receipt first
+PASS oldest unsent first
+PASS selection without confirmation does not suppress retries
+PASS confirmed neighbor transfer suppressed
+PASS other relay unaffected
+PASS periodic recovery refresh
+PASS fresh work before refresh
+PASS pause resets volatile cache
+PASS bounded peers
+PASS bounded packet knowledge
+PASS 10/10 scheduler
+PASS round trip block 20
+PASS round trip block 21
+PASS round trip block 64
+PASS round trip block 182
+PASS round trip block 244
+PASS identity one fast write
+PASS 200-byte frame 12 to 1 writes
+PASS legacy MTU
+PASS negotiated MTU
+PASS Android 14 MTU capped
+PASS legacy inbox rejects oversize
+PASS connect timeout
+PASS absolute deadline limits write
+PASS expired deadline
+PASS first retry jitter
+PASS bounded backoff
+PASS backoff cap
+PASS urgent respects gap
+PASS urgent respects failure backoff
+PASS idle peers polled less often
+PASS 20/20 radio policy
+PASS no partial frame at end 20
+PASS every accepted frame confirmed 20
+PASS exact confirmation 20/0
+PASS exact confirmation 20/1
+PASS ordered transfer 20
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS ordered transfer 244
+PASS response failure leaves cursor unchanged
+PASS no confirmation before response
+PASS partial frame not confirmed
+PASS next fragment after read
+PASS fresh session retries full unconfirmed frame
+PASS empty stream ends
+PASS end does not confirm packet
+PASS server accepts outgoing encrypted message
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS final recipient receipt returns in same simulated session
+PASS 23/23 pull stream

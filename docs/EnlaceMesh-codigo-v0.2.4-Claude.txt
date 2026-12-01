@@ -1,0 +1,948 @@
+ENLACE MESH v0.2.4 — COPIA TEXTUAL DEL CÓDIGO Y PRUEBAS
+Los archivos siguientes conservan rutas relativas. El ZIP original es la referencia para compilar.
+
+
+========== ARCHIVO: .gitignore ==========
+.gradle/
+.idea/
+local.properties
+**/build/
+*.jks
+*.keystore
+*.apk
+*.aab
+keystore.properties
+.env
+
+
+========== ARCHIVO: COMPILAR.cmd ==========
+@echo off
+cd /d "%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0COMPILAR.ps1" %*
+set "RESULT=%ERRORLEVEL%"
+echo.
+pause
+exit /b %RESULT%
+
+
+========== ARCHIVO: COMPILAR.ps1 ==========
+param([string]$SdkPath, [string]$JdkPath)
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+try {
+    if (!$SdkPath) { $SdkPath = $env:ANDROID_HOME }
+    if (!$SdkPath) { $SdkPath = $env:ANDROID_SDK_ROOT }
+    if (!$SdkPath) { $SdkPath = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+    if (!(Test-Path (Join-Path $SdkPath 'platforms\android-36\android.jar'))) {
+        throw "Falta Android SDK Platform 36 en $SdkPath. Instalala desde SDK Manager o indica -SdkPath."
+    }
+    $env:ANDROID_HOME = $SdkPath
+    $env:ANDROID_SDK_ROOT = $SdkPath
+    if (!$JdkPath) { $JdkPath = $env:JAVA_HOME }
+    if (!$JdkPath) {
+        $studio = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
+        if (Test-Path (Join-Path $studio 'bin\javac.exe')) { $JdkPath = $studio }
+    }
+    if ($JdkPath) {
+        if (!(Test-Path (Join-Path $JdkPath 'bin\javac.exe'))) { throw 'JAVA_HOME no apunta a un JDK. Usa -JdkPath.' }
+        $env:JAVA_HOME = $JdkPath
+        $env:Path = (Join-Path $JdkPath 'bin') + ';' + $env:Path
+    }
+    $javac = Get-Command javac.exe -ErrorAction Stop
+    & $javac.Source -version
+    if ($LASTEXITCODE -ne 0) { throw 'Java no funciona. Usa JDK 17 o 21.' }
+    $cache = Join-Path $env:LOCALAPPDATA 'EnlaceMesh\gradle'
+    $gradle = Join-Path $cache 'gradle-8.13\bin\gradle.bat'
+    if (!(Test-Path $gradle)) {
+        New-Item -ItemType Directory -Force -Path $cache | Out-Null
+        $zip = Join-Path $cache 'gradle-8.13-bin.zip'
+        $expected = '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78'
+        if (!(Test-Path $zip) -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
+            Write-Host 'Descargando Gradle 8.13 desde el sitio oficial...'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://services.gradle.org/distributions/gradle-8.13-bin.zip' -OutFile $zip
+        }
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'SHA256 de Gradle incorrecto. No se ejecutara.' }
+        Expand-Archive -LiteralPath $zip -DestinationPath $cache -Force
+    }
+    & $gradle --no-daemon :app:assembleDebug
+    if ($LASTEXITCODE -ne 0) { throw 'Gradle fallo. Revisa el error anterior.' }
+    $apk = Join-Path $PSScriptRoot 'app\build\outputs\apk\debug\app-debug.apk'
+    if (!(Test-Path $apk)) { throw 'No se encontro el APK.' }
+    Copy-Item $apk (Join-Path $PSScriptRoot 'EnlaceMesh-v0.2.4-debug.apk') -Force
+    Write-Host "APK: $PSScriptRoot\EnlaceMesh-v0.2.4-debug.apk" -ForegroundColor Green
+    Get-FileHash $apk -Algorithm SHA256
+} catch {
+    Write-Host $_ -ForegroundColor Red
+    exit 1
+}
+
+
+========== ARCHIVO: README.md ==========
+# v0.2.4 — intercambio bidireccional BLE experimental
+Actualiza ambos teléfonos con la misma firma debug; conserva claves, contactos, cola y formato de paquetes. La nueva característica GATT PULL permite leer el lote de retorno después de enviar el lote inicial, incluyendo recibos generados en esa misma sesión. El servidor avanza el fragmento únicamente cuando se solicita la siguiente lectura; el cliente lo hace después de aceptar localmente la trama completa. Una sesión interrumpida no conserva el cursor; el paquete no confirmado puede repetirse. No iniciar otra conexión saliente mientras haya una conexión entrante registrada recientemente; caducar anuncios no renovados a los 12 segundos, y conexiones entrantes inactivas a los 24 segundos. Esto reduce oportunidades de colisión, no las elimina. El diagnóstico separa enviados, recibidos, escrituras, lecturas y fase READ. Mantiene compatibilidad de buzones antiguos, pero se recomienda actualizar todos los nodos para usar PULL. No se cambia cifrado, caducidad de 48 horas, límite de cola ni política de recibos finales. No se ha ejecutado compilación Android ni prueba física en este entorno; las pruebas Java simulan el flujo, no GATT real. Si falla, copiar diagnóstico de ambos teléfonos. Prueba primero 5 mensajes distintos en cada dirección con modo avión + Bluetooth, después pausa Bluetooth de uno, envía 3 mensajes, reactiva y verifica recibos. Luego prueba A–B–C.
+
+# v0.2.3 — transporte BLE rápido y recuperación
+Actualiza ambos teléfonos sin desinstalar. Conserva identidad, contactos, cola y formato cifrado. El servicio conserva el buzón clásico de 20 bytes y añade un buzón rápido: solicita MTU 247, usa hasta 244 bytes por escritura si se negocia, y vuelve al clásico si falla la negociación o una sesión rápida. Los plazos de conexión/descubrimiento/MTU/escritura son 6/5/3.5/4 s, con límite total de 18 s y espera aleatoria entre sesiones; el plazo depende de que el hilo Android responda. Los fallos aplican espera progresiva, sin saltarla por mensajes nuevos. Diagnóstico registra fase, tamaño de bloque y escrituras. Los recibos finales siguen siendo el único indicador de entrega. No se ha compilado Android aquí ni probado el transporte físico. Los tiempos son objetivos, no mediciones. Prueba con ambos dispositivos actualizados: modo avión + Bluetooth, 10 mensajes en cada sentido, alejarlos y acercarlos; después copia diagnóstico de ambos. Si el bloque se queda en 20 B, comprueba la negociación. La prueba urbana de tres nodos sigue pendiente.
+
+# v0.2.2 — corrección de latencia experimental
+Conserva identidad, datos y protocolo de v0.2.1. Evita retransmitir a un vecino durante 120 s después de confirmar todas las escrituras GATT del paquete; prioriza paquetes nunca confirmados y recibos, mantiene reintentos y memoria acotada. Un recibo GATT NO equivale a entrega al destinatario. El historial no se reconstruye al recibir duplicados. Diagnóstico incluye duración de intercambio. No se ha compilado Android ni medido latencia física; la mejora debe verificarse en ambos teléfonos. Compilar con `./COMPILAR.cmd` en PowerShell; APK EnlaceMesh-v0.2.4-debug.apk. No desinstalar la versión anterior.
+
+# Corrección v0.2.1
+Lista de contactos dinámica, contador de identidades separado de anuncios BLE, acceso desde contador, reintentos cada 5 s en vez de 12 s, búsqueda rápida en primer plano y envío prioritario al guardar paquetes (limitado a un impulso cada 1.5 s). Diagnóstico local copiable sin contenido de mensajes, claves ni direcciones Bluetooth. No cambia el protocolo, claves ni almacenamiento v0.2.0. El usuario confirmó recepción directa sin Internet en v0.2.0, pero con demora. La causa exacta de la demora aún no está confirmada. No hay garantía de entrega inmediata ni funcionamiento de fondo. Prueba ambas instalaciones v0.2.1 sin borrar datos: abre Contactos antes de que aparezca la identidad y comprueba que la lista se actualiza sin cerrar. Envía en ambos sentidos; anota tiempo y copia Diagnóstico si falla.
+
+# Enlace Mesh v0.2.1 — BLE Mesh experimental
+
+Actualización de v0.1.0 (compilada y probada por el usuario). Conserva com.zg.enlacemesh, Android mínimo 8, SDK 36, Gradle 8.13, Java 17 y compilador Windows. No requiere Firebase, SIM, Wi-Fi, datos, servicios Google ni permiso INTERNET. Gratis. El código del transporte clásico anterior se conserva para regresión, no se utiliza en esta interfaz. Los protocolos de ambas versiones no son interoperables.
+
+## Compilar en Windows
+Descomprime en una carpeta nueva. Abre PowerShell ahí y ejecuta `.\COMPILAR.cmd`. Genera `EnlaceMesh-v0.2.4-debug.apk`. El mismo SDK/JDK de v0.1.0 y la misma firma debug local deberían permitir actualizar. Si la firma no coincide, no desinstales sin respaldar datos. No se incluye un APK precompilado. El transporte Android aún requiere compilación y prueba real.
+
+## Prueba directa sin emparejamiento
+1. Instala la v0.2.4 en ambos teléfonos. En ajustes Bluetooth, desvincula el emparejamiento entre ellos (solo el del ensayo, no otros accesorios).
+2. Modo avión y vuelve a activar solo Bluetooth. Android 8–11 exige permiso de ubicación y puede requerir el ajuste de ubicación activo para escanear BLE; Android 12+ pide dispositivos cercanos. No se obtiene GPS.
+3. Abre la app y toca Activar red en ambos; mantén ambas pantallas abiertas. Espera unos ciclos de intercambio, abre Contactos y selecciona el identificador del otro teléfono, contrastándolo con Mi código en el otro. No hay emparejamiento de Android en el protocolo.
+4. Envía un texto de hasta 512 bytes UTF-8. En cola no equivale a entrega. ✓ Entregado solo aparece con el recibo del destinatario validado criptográficamente.
+5. Prueba salir de alcance, enviar otro texto, volver a acercarlos y observar si llega. Comprueba la persistencia cerrando y reabriendo la app, activando la red otra vez.
+
+## Prueba de transporte diferido A–B–C
+- Registra A y C como contactos antes de separar los teléfonos (puedes intercambiar el código público manualmente, o descubrirlo estando cerca). Verifica los códigos físicamente. Deja todos sin datos ni Wi-Fi.
+- Apaga el Bluetooth de C, deja A y B cerca y activos. Desde A envía un mensaje a C; espera que B muestre paquetes locales. A debe seguir En cola.
+- Pausa la red de A o apaga su Bluetooth. Lleva B cerca de C, activa C y espera. C debe recibir el texto de A. B no debe mostrarlo como conversación propia.
+- Después devuelve B cerca de A y activa A, con C desconectado. A debe obtener el recibo. Los contactos no tienen que estar emparejados en los ajustes.
+- Si falla, captura pantallas de cada teléfono (estado, número cercanos/paquetes), tiempo aproximado y modelos/Android. La prueba separa los encuentros, sin depender de distancia física exacta.
+
+## Diseño experimental
+BLE GATT con anuncio de UUID, búsqueda filtrada, escritura con respuesta y fragmentos de 20 bytes (18 útiles). Cada nodo inicia conexiones salientes por turnos y mantiene buzón GATT entrante. Intercambio periódico de identidad pública y lotes rotativos de hasta 4 paquetes. Reintentos, deduplicación por UUID, almacenamiento local de 160 paquetes y expiración 48 h. El historial experimental tiene esa misma ventana, no es un archivo permanente. Las claves privadas se guardan cifradas con una clave AES de Android Keystore. Los mensajes y recibos usan ECDH P-256 estático, HKDF-SHA256 y AES-256-GCM; se autentican cabecera y contenido ante los extremos. No se incluye auditoría independiente, secreto hacia adelante, protección completa frente a suplantación de contactos sin verificar, análisis de tráfico o saturación de la cola por nodos hostiles. Los metadatos (origen, destino, hora, tipo) no son privados. No usar para comunicaciones sensibles ni emergencias. No se ofrece aún QR, grupos, fotos, llamadas, modo persistente en segundo plano ni garantía de alcance urbano. Los teléfonos deben soportar anuncio BLE conectable además de escaneo. No se garantiza entrega inmediata; las redes sin nodos intermedios no pueden transmitir. Mantener app abierta y pantalla activa para esta prueba, no hay servicio en primer plano.
+
+## Pruebas
+`powershell -ExecutionPolicy Bypass -File tests/test-protocol.ps1` ejecuta 13 comprobaciones del protocolo anterior y 27 del nuevo, en Java. Resultados reales en tests/result.txt. Estas pruebas simulan los encuentros A–B–C y retorno del recibo, no prueban GATT físico, Android Keystore, consumo o compilación Android. Pendiente verificar en tu SDK.
+
+
+========== ARCHIVO: app/build.gradle ==========
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.zg.enlacemesh'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.zg.enlacemesh'
+        minSdk 26
+        targetSdk 36
+        versionCode 6
+        versionName '0.2.4'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+
+========== ARCHIVO: app/src/main/AndroidManifest.xml ==========
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <application android:theme="@style/AppTheme" android:label="Enlace Mesh" android:icon="@drawable/ic_mesh" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+    </application>
+</manifest>
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/BleMesh.java ==========
+package com.zg.enlacemesh;
+
+import android.bluetooth.*;
+import android.bluetooth.le.*;
+import android.content.Context;
+import android.os.*;
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** Single outgoing GATT session, incoming inbox, staged deadlines and bounded retry. */
+final class BleMesh {
+    static final UUID SERVICE=UUID.fromString("0d299d00-760a-4ec9-a1e3-365bab240002"), INBOX=UUID.fromString("0d299d01-760a-4ec9-a1e3-365bab240002"), FAST=UUID.fromString("0d299d02-760a-4ec9-a1e3-365bab240002"), PULL=UUID.fromString("0d299d03-760a-4ec9-a1e3-365bab240002");
+    interface Events { List<byte[]> batch(String address); boolean receive(byte[] frame); void sent(String address,byte[] frame); void status(String text); void nearby(int count); }
+    final Context ctx; final BluetoothManager manager; final BluetoothAdapter adapter; final Events events;
+    final Handler h=new Handler(Looper.getMainLooper()); final Map<String,Mesh.Assembly> incoming=new HashMap<>();
+    final LinkedHashMap<String,Peer> peers=new LinkedHashMap<>();
+    final Map<String,Inbound> inbound=new HashMap<>();
+    static final class Inbound {long touch=now();int limit=20;PullStream pull;}
+    BluetoothGattCharacteristic pullTarget; Mesh.Assembly pullAssembly; int pulled,reads;
+    BluetoothGattServer server; BluetoothLeScanner scanner; BluetoothLeAdvertiser advertiser; BluetoothGatt client;
+    BluetoothGattCharacteristic target; ArrayDeque<byte[]> parts=new ArrayDeque<>(),frames=new ArrayDeque<>(); byte[] activeFrame;
+    boolean running,pendingKick; long started,nextRadio,lastKick=-RadioPolicy.MIN_GAP; int completed,writes,limit=20; Peer active;
+    enum Stage { IDLE,CONNECT,DISCOVER,MTU,WRITE,READ }
+    Stage stage=Stage.IDLE;
+    static final class Peer {BluetoothDevice device;long seen,due,lastFinish,fastAfter;int failures;Peer(BluetoothDevice d,long t){device=d;seen=t;due=t+jitter();}}
+    static long jitter(){return ThreadLocalRandom.current().nextLong(250,1001);}
+    static long now(){return SystemClock.elapsedRealtime();}
+    BleMesh(Context c,BluetoothManager m,Events e){ctx=c;manager=m;adapter=m.getAdapter();events=e;}
+    final Runnable tick=new Runnable(){public void run(){if(!running)return;long t=now();peers.values().removeIf(p->p!=active&&t-p.seen>RadioPolicy.PEER_STALE);inbound.values().removeIf(p->t-p.touch>RadioPolicy.INBOUND_STALE);events.nearby(peers.size());if(client==null&&inbound.isEmpty()&&t>=nextRadio){Peer next=null;for(Peer p:peers.values())if(t>=p.due&&(next==null||p.due<next.due))next=p;if(next!=null)connect(next);}h.postDelayed(this,400);}};
+    void kick(){if(!running)return;if(client!=null){pendingKick=true;return;}long t=now();if(t-lastKick<RadioPolicy.MIN_GAP)return;lastKick=t;for(Peer p:peers.values())p.due=RadioPolicy.expedite(t,p.due,p.lastFinish,p.failures);h.removeCallbacks(tick);h.post(tick);}
+    final Runnable timeout=()->{if(client!=null)finish(false,"Tiempo agotado · fase "+stage);};
+    void deadline(Stage s,long ms){stage=s;h.removeCallbacks(timeout);h.postDelayed(timeout,RadioPolicy.remaining(now(),started,ms));}
+    final ScanCallback scanCallback=new ScanCallback(){@Override public void onScanResult(int type,ScanResult result){h.post(()->{if(!running)return;String addr=result.getDevice().getAddress();long t=now();Peer p=peers.get(addr);if(p==null){if(peers.size()>=64)return;peers.put(addr,new Peer(result.getDevice(),t));}else{p.seen=t;p.device=result.getDevice();}});} @Override public void onScanFailed(int error){h.post(()->{if(running)events.status("Error de búsqueda BLE: "+error+" · pausa y reintenta");});}};
+    final AdvertiseCallback advCallback=new AdvertiseCallback(){@Override public void onStartSuccess(AdvertiseSettings s){h.post(()->{if(running)events.status("Red BLE activa · sin emparejamiento");});}@Override public void onStartFailure(int error){h.post(()->{if(running)events.status("No se pudo anunciar BLE: "+error+" · pausa y reintenta");});}};
+    final BluetoothGattServerCallback serverCallback=new BluetoothGattServerCallback(){
+        @Override public void onServiceAdded(int status,BluetoothGattService service){h.post(()->{if(!running)return;if(status!=BluetoothGatt.GATT_SUCCESS){events.status("Error al crear buzón BLE: "+status);return;}try{advertiser.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).setConnectable(true).setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).build(),new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).setIncludeDeviceName(false).build(),advCallback);}catch(Exception e){events.status("Anuncio BLE: "+e.getClass().getSimpleName());}});}
+        @Override public void onConnectionStateChange(BluetoothDevice d,int status,int state){h.post(()->{if(!running)return;String a=d.getAddress();if(state==BluetoothProfile.STATE_DISCONNECTED){incoming.remove(a);inbound.remove(a);nextRadio=Math.max(nextRadio,now()+jitter());}else if(state==BluetoothProfile.STATE_CONNECTED&&inbound.size()<16){incoming.remove(a);inbound.put(a,new Inbound());if(client!=null)events.status("Sesiones simultáneas BLE · intercambio en curso");}});}
+        @Override public void onMtuChanged(BluetoothDevice d,int mtu){h.post(()->{Inbound i=inbound.get(d.getAddress());if(i!=null){i.limit=RadioPolicy.chunkLimit(mtu);i.touch=now();}});}
+        @Override public void onCharacteristicReadRequest(BluetoothDevice d,int req,int offset,BluetoothGattCharacteristic ch){h.post(()->{
+            if(!running||server==null)return;String addr=d.getAddress();int status=BluetoothGatt.GATT_FAILURE;byte[] value=null;Inbound i=inbound.get(addr);
+            try{if(offset==0&&PULL.equals(ch.getUuid())&&i!=null){i.touch=now();if(i.pull==null)i.pull=new PullStream(events.batch(addr),i.limit);byte[] confirmed=i.pull.confirmPrevious();if(confirmed!=null)events.sent(addr,confirmed);value=i.pull.peek();status=BluetoothGatt.GATT_SUCCESS;}}catch(Exception e){events.status("Error preparando respuesta BLE");}
+            try{if(server.sendResponse(d,req,status,0,value)&&status==BluetoothGatt.GATT_SUCCESS)i.pull.sentResponse();}catch(Exception e){events.status("Error respuesta BLE");}
+        });}
+        @Override public void onCharacteristicWriteRequest(BluetoothDevice d,int req,BluetoothGattCharacteristic ch,boolean prepared,boolean response,int offset,byte[] value){byte[] data=value.clone();h.post(()->{if(!running||server==null)return;int result=BluetoothGatt.GATT_FAILURE;try{if(!prepared&&offset==0&&(INBOX.equals(ch.getUuid())||FAST.equals(ch.getUuid()))){String addr=d.getAddress();Inbound i=inbound.get(addr);if(i!=null)i.touch=now();if(incoming.containsKey(addr)||incoming.size()<16){Mesh.Assembly a=incoming.computeIfAbsent(addr,k->new Mesh.Assembly());byte[] full=a.accept(data,FAST.equals(ch.getUuid())?244:20);if(full==null||events.receive(full))result=BluetoothGatt.GATT_SUCCESS;}}}catch(Exception ignored){}try{if(response)server.sendResponse(d,req,result,0,null);}catch(Exception ignored){}});}
+    };
+    boolean start(){if(running)return true;try{scanner=adapter.getBluetoothLeScanner();advertiser=adapter.getBluetoothLeAdvertiser();if(scanner==null||advertiser==null){events.status("Este teléfono no admite búsqueda y anuncio BLE");return false;}running=true;server=manager.openGattServer(ctx,serverCallback);if(server==null)throw new IllegalStateException("GATT server");BluetoothGattService service=new BluetoothGattService(SERVICE,BluetoothGattService.SERVICE_TYPE_PRIMARY);for(UUID id:new UUID[]{INBOX,FAST})service.addCharacteristic(new BluetoothGattCharacteristic(id,BluetoothGattCharacteristic.PROPERTY_WRITE,BluetoothGattCharacteristic.PERMISSION_WRITE));service.addCharacteristic(new BluetoothGattCharacteristic(PULL,BluetoothGattCharacteristic.PROPERTY_READ,BluetoothGattCharacteristic.PERMISSION_READ));if(!server.addService(service))throw new IllegalStateException("addService");scanner.startScan(Collections.singletonList(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build()),new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCallback);h.post(tick);return true;}catch(Exception e){stop();events.status("No se pudo activar BLE: "+e.getClass().getSimpleName());return false;}}
+    void connect(Peer p){active=p;started=now();completed=0;writes=0;pulled=0;reads=0;limit=20;pullTarget=null;pullAssembly=new Mesh.Assembly();try{events.status("Conectando con nodo BLE…");client=p.device.connectGatt(ctx,false,clientCallback,BluetoothDevice.TRANSPORT_LE);if(client==null)throw new IllegalStateException();deadline(Stage.CONNECT,RadioPolicy.CONNECT);}catch(Exception e){finish(false,"No se pudo conectar");}}
+    final BluetoothGattCallback clientCallback=new BluetoothGattCallback(){
+        @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state){h.post(()->{if(g!=client)return;if(status!=BluetoothGatt.GATT_SUCCESS||state==BluetoothProfile.STATE_DISCONNECTED){finish(false,"Conexión BLE cerrada · código "+status+" · fase "+stage);return;}if(state==BluetoothProfile.STATE_CONNECTED&&stage==Stage.CONNECT){try{deadline(Stage.DISCOVER,RadioPolicy.DISCOVER);if(!g.discoverServices())finish(false,"No se inició búsqueda GATT");}catch(Exception e){finish(false,"Error búsqueda GATT");}}});}
+        @Override public void onServicesDiscovered(BluetoothGatt g,int status){h.post(()->{if(g!=client||stage!=Stage.DISCOVER)return;try{BluetoothGattService s=g.getService(SERVICE);if(status!=BluetoothGatt.GATT_SUCCESS||s==null||(target=s.getCharacteristic(INBOX))==null){finish(false,"Buzón BLE no disponible");return;}pullTarget=s.getCharacteristic(PULL);if(s.getCharacteristic(FAST)!=null&&now()>=active.fastAfter){deadline(Stage.MTU,RadioPolicy.MTU);if(g.requestMtu(247))return;}beginBatch(g);}catch(Exception e){finish(false,"Error preparando intercambio");}});}
+        @Override public void onMtuChanged(BluetoothGatt g,int mtu,int status){h.post(()->{if(g!=client||stage!=Stage.MTU)return;if(status==BluetoothGatt.GATT_SUCCESS){BluetoothGattService s=g.getService(SERVICE);BluetoothGattCharacteristic fast=s==null?null:s.getCharacteristic(FAST);if(fast!=null){target=fast;limit=RadioPolicy.chunkLimit(mtu);}}else if(active!=null)active.fastAfter=now()+RadioPolicy.FAST_RETRY;beginBatch(g);});}
+        @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic c,int status){byte[] v=c.getValue();onRead(g,c,status,v==null?null:v.clone());}
+        @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] value,int status){onRead(g,c,status,value==null?null:value.clone());}
+        void onRead(BluetoothGatt g,BluetoothGattCharacteristic c,int status,byte[] value){h.post(()->{if(g!=client||stage!=Stage.READ||!PULL.equals(c.getUuid()))return;try{
+            if(status!=BluetoothGatt.GATT_SUCCESS||value==null)throw new java.io.IOException("lectura "+status);reads++;
+            if(PullStream.isEnd(value)){if(pullAssembly.b!=null)throw new java.io.IOException("trama incompleta");completeSession();return;}
+            byte[] frame=pullAssembly.accept(value,244);if(frame!=null){if(!events.receive(frame))throw new java.io.IOException("paquete rechazado");pulled++;}readNext();
+        }catch(Exception e){finish(false,"Lectura BLE interrumpida · "+e.getMessage());}});}
+        @Override public void onCharacteristicWrite(BluetoothGatt g,BluetoothGattCharacteristic c,int status){h.post(()->{if(g!=client||stage!=Stage.WRITE||target==null||!target.getUuid().equals(c.getUuid()))return;if(status!=BluetoothGatt.GATT_SUCCESS){finish(false,"Escritura BLE rechazada · código "+status);return;}writes++;if(parts.isEmpty()&&activeFrame!=null){events.sent(g.getDevice().getAddress(),activeFrame);activeFrame=null;completed++;}writeNext();});}
+    };
+    void beginBatch(BluetoothGatt g){try{events.status("Intercambiando · bloque "+limit+" B");parts.clear();frames.clear();activeFrame=null;frames.addAll(events.batch(g.getDevice().getAddress()));writeNext();}catch(Exception e){finish(false,"Error preparando intercambio");}}
+    void writeNext(){if(client==null)return;if(now()-started>=RadioPolicy.TOTAL){finish(false,"Límite total de intercambio");return;}if(parts.isEmpty()){if(frames.isEmpty()){if(pullTarget!=null)readNext();else completeSession();return;}activeFrame=frames.removeFirst();parts.addAll(Mesh.chunks(activeFrame,limit));}byte[] data=parts.removeFirst();try{deadline(Stage.WRITE,RadioPolicy.WRITE);boolean ok;if(Build.VERSION.SDK_INT>=33)ok=client.writeCharacteristic(target,data,BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)==BluetoothStatusCodes.SUCCESS;else{target.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);target.setValue(data);ok=client.writeCharacteristic(target);}if(!ok)finish(false,"Bluetooth ocupado");}catch(Exception e){finish(false,"Error de escritura BLE");}}
+    void readNext(){if(client==null)return;if(now()-started>=RadioPolicy.TOTAL){finish(false,"Límite total de intercambio");return;}try{deadline(Stage.READ,RadioPolicy.WRITE);if(!client.readCharacteristic(pullTarget))finish(false,"Bluetooth ocupado en lectura");}catch(Exception e){finish(false,"Error de lectura BLE");}}
+    void completeSession(){finish(true,"Red activa · enviados "+Math.max(0,completed-1)+" · recibidos "+Math.max(0,pulled-1)+" · "+writes+" escrituras / "+reads+" lecturas · bloque "+limit+" B");}
+    void finish(boolean success,String message){h.removeCallbacks(timeout);BluetoothGatt old=client;Peer p=active;Stage ended=stage;client=null;active=null;stage=Stage.IDLE;target=null;pullTarget=null;pullAssembly=null;parts.clear();frames.clear();activeFrame=null;long t=now();if(p!=null){p.lastFinish=t;p.failures=success?0:Math.min(8,p.failures+1);if(!success&&(ended==Stage.MTU||limit>20))p.fastAfter=t+RadioPolicy.FAST_RETRY;p.due=t+RadioPolicy.delay(success,completed>1||pulled>1,p.failures,jitter());nextRadio=t+RadioPolicy.MIN_GAP+jitter();}if(old!=null){try{old.disconnect();}catch(Exception ignored){}try{old.close();}catch(Exception ignored){}}if(message!=null&&running)events.status(message+" · "+(t-started)+" ms");if(pendingKick&&running){pendingKick=false;h.postDelayed(()->kick(),RadioPolicy.MIN_GAP);}}
+    void stop(){running=false;pendingKick=false;h.removeCallbacksAndMessages(null);finish(false,null);try{if(scanner!=null)scanner.stopScan(scanCallback);}catch(Exception ignored){}try{if(advertiser!=null)advertiser.stopAdvertising(advCallback);}catch(Exception ignored){}try{if(server!=null)server.close();}catch(Exception ignored){}server=null;incoming.clear();inbound.clear();peers.clear();events.nearby(0);}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/Link.java ==========
+package com.zg.enlacemesh;
+import android.bluetooth.*;
+import java.io.*;
+import java.util.UUID;
+import java.util.concurrent.*;
+
+/** One secure RFCOMM peer, one listener; UI must grant BLUETOOTH_CONNECT first. */
+final class Link {
+    static final UUID SERVICE = UUID.fromString("ea81795a-876d-4d40-8a80-a7d2893419ed");
+    interface Events { void status(String text); void connected(String peer); void frame(Wire.Frame f); void disconnected(); void failed(UUID id); }
+    final BluetoothAdapter adapter; final Events events;
+    private final ExecutorService io = Executors.newCachedThreadPool();
+    private final ExecutorService writer = Executors.newSingleThreadExecutor();
+    private BluetoothServerSocket server;
+    private BluetoothSocket socket, pending;
+    private boolean stopped, listening, dialing;
+    Link(BluetoothAdapter adapter, Events events) { this.adapter=adapter; this.events=events; }
+    synchronized void listen() {
+        if (stopped || listening) return; listening=true;
+        io.execute(() -> {
+            BluetoothServerSocket local = null;
+            try {
+                local = adapter.listenUsingRfcommWithServiceRecord("Enlace Mesh", SERVICE);
+                synchronized (this) { if (stopped) return; server=local; }
+                events.status("Disponible para recibir conexiones");
+                while (true) { BluetoothSocket incoming=local.accept(); attach(incoming); }
+            } catch (IOException | RuntimeException e) { synchronized(this) { if (!stopped) events.status("Escucha detenida: revisa Bluetooth"); } }
+            finally { close(local); synchronized(this) { if(server==local) server=null; listening=false; } }
+        });
+    }
+    synchronized void connect(BluetoothDevice device) {
+        if (stopped || socket!=null || dialing) return;
+        dialing=true;
+        io.execute(() -> {
+            BluetoothSocket candidate=null;
+            try {
+                candidate=device.createRfcommSocketToServiceRecord(SERVICE);
+                synchronized(this) { if(stopped) return; pending=candidate; }
+                events.status("Conectando…"); candidate.connect(); attach(candidate); candidate=null;
+            } catch(IOException | RuntimeException e) { synchronized(this) { if(!stopped && socket==null) events.status("No se pudo conectar. Abre la app en el otro teléfono."); } }
+            finally { close(candidate); synchronized(this) { pending=null; dialing=false; } }
+        });
+    }
+    private void attach(BluetoothSocket s) {
+        synchronized(this) {
+            if(stopped || socket!=null) { close(s); return; }
+            socket=s;
+            String name=s.getRemoteDevice().getName(); events.connected(name==null?"Teléfono cercano":name);
+        }
+        io.execute(() -> {
+            try { DataInputStream in=new DataInputStream(s.getInputStream()); while(true) { Wire.Frame f=Wire.read(in); synchronized(this) { if(socket!=s || stopped) return; events.frame(f); } } }
+            catch(IOException | RuntimeException e) { disconnect(s); }
+        });
+    }
+    synchronized boolean send(Wire.Frame f) {
+        BluetoothSocket current=socket;
+        if(stopped || current==null) return false;
+        writer.execute(() -> {
+            try { Wire.write(new DataOutputStream(current.getOutputStream()),f); }
+            catch(IOException | RuntimeException e) { events.failed(f.id()); disconnect(current); }
+        }); return true;
+    }
+    synchronized void disconnect() { if(socket!=null) disconnect(socket); }
+    private synchronized void disconnect(BluetoothSocket s) {
+        if(socket!=s) return;
+        socket=null; close(s); if(!stopped) events.disconnected();
+    }
+    synchronized void stop() { stopped=true; close(server); close(pending); close(socket); server=null; pending=null; socket=null; io.shutdownNow(); writer.shutdownNow(); }
+    static void close(java.io.Closeable c) { if(c!=null) try { c.close(); } catch(IOException ignored){} }
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/LocalMeshStore.java ==========
+package com.zg.enlacemesh;
+import android.content.*;
+import android.security.keystore.*;
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import javax.crypto.spec.*;
+import java.util.*;
+
+final class LocalMeshStore {
+    final SharedPreferences prefs; final KeyPair identity; final Mesh.Queue queue=new Mesh.Queue();
+    final LinkedHashMap<String,PublicKey> contacts=new LinkedHashMap<>();
+    LocalMeshStore(Context c) throws Exception {
+        prefs=c.getSharedPreferences("mesh_v2",Context.MODE_PRIVATE);KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        String alias="enlace_identity_v2";String saved=prefs.getString("private",null);
+        if(!ks.containsAlias(alias)){if(saved!=null)throw new GeneralSecurityException("Clave local perdida");KeyGenerator gen=KeyGenerator.getInstance("AES","AndroidKeyStore");gen.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());gen.generateKey();}
+        SecretKey k=(SecretKey)ks.getKey(alias,null);Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        if(saved==null){identity=Mesh.identity();cipher.init(Cipher.ENCRYPT_MODE,k);byte[] encrypted=cipher.doFinal(identity.getPrivate().getEncoded());if(!prefs.edit().putString("private",Mesh.B64.encodeToString(encrypted)).putString("iv",Mesh.B64.encodeToString(cipher.getIV())).putString("public",Mesh.code(identity.getPublic())).commit())throw new IllegalStateException("No se guardó la identidad");}
+        else{cipher.init(Cipher.DECRYPT_MODE,k,new GCMParameterSpec(128,Mesh.DEC.decode(prefs.getString("iv",""))));PrivateKey p=KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(cipher.doFinal(Mesh.DEC.decode(saved))));identity=new KeyPair(Mesh.contact(prefs.getString("public","")),p);}
+        for(String line:prefs.getString("contacts","").split("\n")){try{PublicKey p=Mesh.contact(line);contacts.put(Mesh.code(p),p);}catch(Exception ignored){}}
+        for(String line:prefs.getString("packets","").split("\n")){try{queue.add(Mesh.parse(Mesh.DEC.decode(line)),System.currentTimeMillis());}catch(Exception ignored){}}
+    }
+    boolean addContact(PublicKey p){String code=Mesh.code(p);if(code.equals(Mesh.code(identity.getPublic())))return false;if(contacts.containsKey(code))return true;if(contacts.size()>=128)return false;contacts.put(code,p);if(prefs.edit().putString("contacts",String.join("\n",contacts.keySet())).commit())return true;contacts.remove(code);return false;}
+    boolean save(){StringBuilder out=new StringBuilder();for(Mesh.Packet p:queue.entries.values())out.append(Mesh.B64.encodeToString(p.raw)).append('\n');return prefs.edit().putString("packets",out.toString()).commit();}
+    boolean add(Mesh.Packet p){if(!queue.add(p,System.currentTimeMillis()))return false;if(save())return true;queue.entries.remove(p.uid);return false;}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/MainActivity.java ==========
+package com.zg.enlacemesh;
+
+import android.Manifest;
+import android.app.*;
+import android.bluetooth.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+
+public final class MainActivity extends Activity {
+    final int BG=0xff101b20, PANEL=0xff1d3037, TEXT=0xfff2f8f7, MUTED=0xffa6bebc, ACCENT=0xff71e5c0;
+    final int PERMISSIONS=42;
+    BluetoothManager manager; BluetoothAdapter adapter; BleMesh radio; LocalMeshStore store; PublicKey selected;
+    TextView status, peer, empty, counters; EditText input; Button send, choose, disconnect; LinearLayout messages; ScrollView scroll;
+    final LinkedHashMap<String,PublicKey> discovered=new LinkedHashMap<>();
+    final PeerSchedule schedule=new PeerSchedule(); int near=0; boolean requested=false;
+    AlertDialog contactDialog; ArrayAdapter<String> contactAdapter; TextView contactHint; final List<PublicKey> contactKeys=new ArrayList<>();
+    final ArrayDeque<String> trace=new ArrayDeque<>();
+    void log(String s){if(trace.size()>=100)trace.removeFirst();trace.addLast(new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new Date())+" "+s);}
+    void diagnostic(){String info="Enlace Mesh v0.2.4 | Android "+Build.VERSION.SDK_INT+" | "+Build.MODEL+"\n"+String.join("\n",trace);new AlertDialog.Builder(this).setTitle("Diagnóstico local").setMessage(info).setPositiveButton("Copiar",(d,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Diagnóstico",info))).setNegativeButton("Cerrar",null).show();}
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);build();manager=getSystemService(BluetoothManager.class);adapter=manager==null?null:manager.getAdapter();try{store=new LocalMeshStore(this);String last=store.prefs.getString("selected","");selected=store.contacts.get(last);render();}catch(Exception e){status.setText("No se pudo abrir la identidad local: "+e.getClass().getSimpleName());choose.setEnabled(false);}}
+    String[] permissions(){return Build.VERSION.SDK_INT>=31?new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT,Manifest.permission.BLUETOOTH_ADVERTISE}:new String[]{Manifest.permission.ACCESS_FINE_LOCATION};}
+    boolean permitted(){for(String p:permissions())if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)return false;return true;}
+    void ensure(){if(store==null)return;requested=true;if(adapter==null){status.setText("Bluetooth no disponible");return;}if(!permitted()){requestPermissions(permissions(),PERMISSIONS);return;}if(!adapter.isEnabled()){startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));return;}if(radio!=null&&radio.running)return;
+        radio=new BleMesh(this,manager,new BleMesh.Events(){public List<byte[]> batch(String address){return makeBatch(address);}public boolean receive(byte[] frame){return receiveFrame(frame);}public void sent(String address,byte[] frame){if(frame.length>1&&frame[0]==1)try{schedule.mark(address,Mesh.parse(Arrays.copyOfRange(frame,1,frame.length)).uid,SystemClock.elapsedRealtime());}catch(Exception ignored){}}public void status(String s){status.setText(s);log(s);}public void nearby(int n){if(near!=n){near=n;log("Anuncios cercanos: "+n);refreshCount();refreshContacts();}}});
+        boolean ok=radio.start();choose.setEnabled(!ok);disconnect.setEnabled(ok);if(ok)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    @Override protected void onResume(){super.onResume();if(store!=null)render();if(requested&&permitted()&&adapter!=null){if(adapter.isEnabled())ensure();else if(radio!=null){pause();status.setText("Bluetooth apagado · activa la red otra vez");}}}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==PERMISSIONS){if(permitted())ensure();else status.setText("Permisos necesarios para descubrir dispositivos");}}
+    void pause(){getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);requested=false;schedule.clear();if(radio!=null){radio.stop();radio=null;}choose.setEnabled(store!=null);disconnect.setEnabled(false);status.setText("Red pausada · mensajes en cola");}
+    void refreshCount(){if(store!=null)counters.setText(near+" cercanos · "+discovered.size()+" identidades vistas · "+store.queue.entries.size()+" paquetes");}
+    byte[] wrap(int type,byte[] b){byte[] f=new byte[b.length+1];f[0]=(byte)type;System.arraycopy(b,0,f,1,b.length);return f;}
+    List<byte[]> makeBatch(String address){long now=System.currentTimeMillis();int before=store.queue.entries.size();store.queue.prune(now);if(before!=store.queue.entries.size()){store.save();render();}List<byte[]> batch=new ArrayList<>();batch.add(wrap(0,store.identity.getPublic().getEncoded()));for(Mesh.Packet p:schedule.select(address,store.queue.entries.values(),SystemClock.elapsedRealtime()))batch.add(wrap(1,p.raw));return batch;}
+    boolean receiveFrame(byte[] f){try{if(f.length<2)return false;byte[] body=Arrays.copyOfRange(f,1,f.length);if(f[0]==0){PublicKey p=Mesh.publicKey(body);String code=Mesh.code(p);if(!code.equals(Mesh.code(store.identity.getPublic()))&&!discovered.containsKey(code)){if(discovered.size()>=64)discovered.remove(discovered.keySet().iterator().next());discovered.put(code,p);log("Identidad recibida");refreshCount();refreshContacts();}return true;}if(f[0]!=1)return false;Mesh.Packet p=Mesh.parse(body);long now=System.currentTimeMillis();if(!p.live(now))return true;
+        boolean addressed=p.addressed(store.identity.getPublic());boolean ours=Arrays.equals(p.from.getEncoded(),store.identity.getPublic().getEncoded());
+        if(ours)return true;
+        if(addressed){byte[] clear=Mesh.open(p,store.identity,p.from);if(p.kind==1){if(!store.addContact(p.from))return false;boolean fresh=!store.queue.entries.containsKey(p.uid);if(fresh&&!store.add(p))return false;if(fresh){log("Mensaje recibido y guardado");refreshContacts();}boolean ack=false;for(Mesh.Packet q:store.queue.entries.values())if(q.kind==2&&q.addressed(p.from)&&Arrays.equals(q.from.getEncoded(),store.identity.getPublic().getEncoded())){try{if(Arrays.equals(Mesh.open(q,store.identity,p.from),Mesh.uuid(p.uid))){ack=true;break;}}catch(Exception ignored){}}if(!ack){Mesh.Packet q=Mesh.seal(store.identity,p.from,2,Mesh.uuid(p.uid),now);if(!store.add(q)){render();return false;}}if(selected==null)select(p.from);else if(fresh){render();if(fresh&&!Arrays.equals(selected.getEncoded(),p.from.getEncoded()))Toast.makeText(this,"Nuevo mensaje de otro contacto · abre Contactos",Toast.LENGTH_LONG).show();}if((fresh||!ack)&&radio!=null)radio.kick();}else{if(clear.length!=16)return false;Mesh.Packet original=store.queue.entries.get(Mesh.uuid(clear));if(original==null||original.kind!=1||!Arrays.equals(original.from.getEncoded(),store.identity.getPublic().getEncoded())||!original.addressed(p.from))return true;if(!store.queue.entries.containsKey(p.uid)){if(!store.add(p))return false;log("Recibo final validado");render();}}return true;}
+        if(store.queue.entries.containsKey(p.uid))return true;if(!store.add(p))return false;log("Paquete de retransmisión guardado");refreshCount();if(radio!=null)radio.kick();return true;
+    }catch(Exception e){log("Paquete rechazado: "+e.getClass().getSimpleName());return false;}}
+    void showIdentity(){if(store==null)return;String code=Mesh.code(store.identity.getPublic());new AlertDialog.Builder(this).setTitle("Mi código · "+Mesh.shortId(store.identity.getPublic())).setMessage(code+"\n\nComparte este código público con tu contacto. No es tu clave privada.").setPositiveButton("Copiar",(d,w)->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Enlace Mesh",code));}).setNeutralButton("Compartir",(d,w)->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,code);startActivity(Intent.createChooser(i,"Compartir código público"));}).setNegativeButton("Cerrar",null).show();}
+    void refreshContacts(){if(contactAdapter==null||contactHint==null)return;LinkedHashMap<String,PublicKey> options=new LinkedHashMap<>(store.contacts);for(Map.Entry<String,PublicKey> e:discovered.entrySet())options.putIfAbsent(e.getKey(),e.getValue());contactKeys.clear();contactKeys.addAll(options.values());List<String> names=new ArrayList<>();for(PublicKey p:contactKeys)names.add(Mesh.shortId(p)+(store.contacts.containsKey(Mesh.code(p))?" · guardado":" · detectado (sin verificar)"));contactAdapter.clear();contactAdapter.addAll(names);contactAdapter.notifyDataSetChanged();contactHint.setText(near+" dispositivos anunciados · "+discovered.size()+" identidades vistas\n"+(names.isEmpty()?"Esperando intercambio de identidad. Mantén la red activa en ambos teléfonos; esta lista se actualiza sola.":"Toca un contacto para abrir el chat. Compara su identificador con Mi código en el otro teléfono."));}
+    void showContacts(){if(store==null)return;if(contactDialog!=null&&contactDialog.isShowing())return;LinearLayout content=vertical();content.setPadding(dp(16),dp(8),dp(16),dp(8));contactHint=txt("",14,MUTED);content.addView(contactHint);ListView list=new ListView(this);contactAdapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new ArrayList<String>());list.setAdapter(contactAdapter);content.addView(list,new LinearLayout.LayoutParams(-1,dp(220)));list.setOnItemClickListener((parent,v,pos,id)->{if(pos>=contactKeys.size())return;PublicKey key=contactKeys.get(pos);contactDialog.dismiss();select(key);});contactDialog=new AlertDialog.Builder(this).setTitle("Contactos y dispositivos").setView(content).setNegativeButton("Cerrar",null).setNeutralButton("Importar código",(d,w)->importContact()).create();contactDialog.setOnDismissListener(d->{contactDialog=null;contactAdapter=null;contactHint=null;contactKeys.clear();});refreshContacts();contactDialog.show();}
+    void importContact(){EditText e=new EditText(this);e.setHint("Código público del contacto");new AlertDialog.Builder(this).setTitle("Importar contacto").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Agregar",(d,w)->{try{select(Mesh.contact(e.getText().toString()));}catch(Exception ex){Toast.makeText(this,"Código inválido",Toast.LENGTH_LONG).show();}}).show();}
+    void select(PublicKey p){if(!store.addContact(p)){Toast.makeText(this,"No se pudo agregar el contacto",Toast.LENGTH_LONG).show();return;}selected=p;store.prefs.edit().putString("selected",Mesh.code(p)).apply();render();}
+    void render(){if(store==null)return;messages.removeAllViews();empty.setVisibility(View.VISIBLE);messages.addView(empty,new LinearLayout.LayoutParams(-1,-2));send.setEnabled(selected!=null);input.setHint(selected==null?"Selecciona un contacto primero":"Escribe un mensaje");peer.setText(selected==null?"Sin contacto seleccionado":"Contacto · "+Mesh.shortId(selected));refreshCount();if(selected==null)return;Set<UUID> acks=new HashSet<>();List<Mesh.Packet> all=new ArrayList<>(store.queue.entries.values());long now=System.currentTimeMillis();for(Mesh.Packet p:all){try{if(p.live(now)&&p.kind==2&&p.addressed(store.identity.getPublic())&&Arrays.equals(p.from.getEncoded(),selected.getEncoded()))acks.add(Mesh.uuid(Mesh.open(p,store.identity,selected)));}catch(Exception ignored){}}all.sort(Comparator.comparingLong(p->p.created));for(Mesh.Packet p:all){try{if(!p.live(now)||p.kind!=1)continue;boolean mine=Arrays.equals(p.from.getEncoded(),store.identity.getPublic().getEncoded())&&p.addressed(selected);boolean incoming=Arrays.equals(p.from.getEncoded(),selected.getEncoded())&&p.addressed(store.identity.getPublic());if(mine||incoming)bubble(new String(Mesh.open(p,store.identity,selected),StandardCharsets.UTF_8),mine,mine?(acks.contains(p.uid)?"✓ Entregado":"En cola · sin confirmación"):"Recibido · "+Mesh.shortId(selected));}catch(Exception ignored){}}}
+    void sendText(){if(store==null||selected==null)return;String s=input.getText().toString().trim();if(s.isEmpty())return;byte[] body=s.getBytes(StandardCharsets.UTF_8);if(body.length>Mesh.MAX_TEXT){input.setError("Máximo 512 bytes UTF-8");return;}try{Mesh.Packet p=Mesh.seal(store.identity,selected,1,body,System.currentTimeMillis());if(!store.add(p)){input.setError("Cola llena o almacenamiento no disponible");return;}input.setText("");log("Mensaje en cola");render();if(radio!=null)radio.kick();}catch(Exception e){input.setError("No se pudo cifrar el mensaje");}}
+    int dp(float n){return (int)(getResources().getDisplayMetrics().density*n+0.5f);}
+    GradientDrawable round(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    TextView txt(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
+    LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    Button btn(String s,boolean filled){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(filled?BG:TEXT);b.setBackground(round(filled?ACCENT:PANEL,16));b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));return b;}
+    void build(){
+        LinearLayout root=vertical(); root.setBackgroundColor(BG);root.setPadding(dp(18),dp(12),dp(18),dp(10));
+        root.setOnApplyWindowInsetsListener((v,ins)->{int top,bottom,left,right;if(Build.VERSION.SDK_INT>=30){android.graphics.Insets i=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());top=i.top;bottom=i.bottom;left=i.left;right=i.right;}else{top=ins.getSystemWindowInsetTop();bottom=ins.getSystemWindowInsetBottom();left=ins.getSystemWindowInsetLeft();right=ins.getSystemWindowInsetRight();}v.setPadding(dp(18)+left,dp(12)+top,dp(18)+right,dp(10)+bottom);return ins;});
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        TextView brand=txt("Enlace Mesh",29,TEXT);brand.setTypeface(null,Typeface.BOLD);root.addView(brand);
+        root.addView(txt("MENSAJERÍA LOCAL  ·  GRATIS  ·  v0.2.4",11,ACCENT));
+        LinearLayout card=vertical();card.setBackground(round(PANEL,22));card.setPadding(dp(14),dp(14),dp(14),dp(14));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=dp(18);root.addView(card,cp);
+        peer=txt("Sin contacto seleccionado",18,TEXT);peer.setTypeface(null,Typeface.BOLD);card.addView(peer);status=txt("Red detenida · toca Activar",13,MUTED);card.addView(status);
+        LinearLayout controls=new LinearLayout(this);LinearLayout.LayoutParams controlp=new LinearLayout.LayoutParams(-1,-2);controlp.topMargin=dp(12);card.addView(controls,controlp);
+        choose=btn("Activar red",true);choose.setOnClickListener(v->ensure());controls.addView(choose,new LinearLayout.LayoutParams(0,dp(48),1));
+        disconnect=btn("Pausar red",false);disconnect.setEnabled(false);disconnect.setOnClickListener(v->pause());LinearLayout.LayoutParams dis=new LinearLayout.LayoutParams(0,dp(48),1);dis.leftMargin=dp(8);controls.addView(disconnect,dis);
+        LinearLayout contactButtons=new LinearLayout(this);LinearLayout.LayoutParams cbp=new LinearLayout.LayoutParams(-1,-2);cbp.topMargin=dp(8);card.addView(contactButtons,cbp);
+        Button contacts=btn("Contactos",false), mine=btn("Mi código",false);contacts.setOnClickListener(v->showContacts());mine.setOnClickListener(v->showIdentity());contactButtons.addView(contacts,new LinearLayout.LayoutParams(0,dp(48),1));contactButtons.addView(mine,new LinearLayout.LayoutParams(0,dp(48),1));
+        counters=txt("0 cercanos · 0 paquetes",12,ACCENT);counters.setOnClickListener(v->showContacts());card.addView(counters);Button diag=btn("Diagnóstico",false);diag.setOnClickListener(v->diagnostic());card.addView(diag,new LinearLayout.LayoutParams(-1,dp(42)));
+        scroll=new ScrollView(this);scroll.setFillViewport(true);messages=vertical();messages.setPadding(0,dp(16),0,dp(10));scroll.addView(messages,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        empty=txt("Activa la red en los teléfonos.\n\nSelecciona un contacto cercano o importa su código. No necesitas emparejarlos en ajustes.\n\nLos mensajes se conservan hasta 48 horas.",15,MUTED);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(12),dp(30),dp(12),dp(30));messages.addView(empty,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout composer=new LinearLayout(this);composer.setGravity(Gravity.BOTTOM);input=new EditText(this);input.setTextColor(TEXT);input.setHintTextColor(MUTED);input.setHint("Escribe un mensaje");input.setTextSize(16);input.setMaxLines(4);input.setBackground(round(PANEL,20));input.setPadding(dp(14),dp(10),dp(14),dp(10));composer.addView(input,new LinearLayout.LayoutParams(0,-2,1));send=btn("Enviar",true);send.setEnabled(false);send.setOnClickListener(v->sendText());LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(78),dp(48));sp.leftMargin=dp(8);composer.addView(send,sp);root.addView(composer);
+        TextView note=txt("Mesh experimental · mantén la app abierta · 48 h de cola",11,MUTED);note.setGravity(Gravity.CENTER);note.setPadding(0,dp(8),0,0);root.addView(note);setContentView(root);root.requestApplyInsets();
+    }
+    TextView bubble(String body,boolean mine,String footer){
+        empty.setVisibility(View.GONE);LinearLayout b=vertical();b.setPadding(dp(14),dp(10),dp(14),dp(8));b.setBackground(round(mine?0xff254f47:PANEL,18));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.gravity=mine?Gravity.END:Gravity.START;bp.topMargin=dp(8);messages.addView(b,bp);TextView content=txt(body,16,TEXT);content.setMaxWidth((int)(getResources().getDisplayMetrics().widthPixels*.70));content.setTextIsSelectable(true);b.addView(content);TextView sub=txt(footer,11,MUTED);sub.setPadding(0,dp(5),0,0);b.addView(sub);scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));return sub;
+    }
+    @Override protected void onDestroy(){if(contactDialog!=null)contactDialog.dismiss();if(radio!=null)radio.stop();super.onDestroy();}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/Mesh.java ==========
+package com.zg.enlacemesh;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.security.spec.*;
+import java.util.*;
+import javax.crypto.*;
+import javax.crypto.spec.*;
+
+/** Experimental, bounded store-and-forward protocol. All packet fields except ciphertext are public. */
+final class Mesh {
+    static final int MAX_TEXT=512, MAX_PACKET=1024, MAX_QUEUE=160;
+    static final long LIFE=48*60*60*1000L, SKEW=10*60*1000L;
+    static final SecureRandom RNG=new SecureRandom();
+    static final Base64.Encoder B64=Base64.getUrlEncoder().withoutPadding();
+    static final Base64.Decoder DEC=Base64.getUrlDecoder();
+    static KeyPair identity() throws GeneralSecurityException {
+        KeyPairGenerator g=KeyPairGenerator.getInstance("EC");g.initialize(new ECGenParameterSpec("secp256r1"));return g.generateKeyPair();
+    }
+    static PublicKey publicKey(byte[] data) throws GeneralSecurityException {
+        if(data.length!=91)throw new GeneralSecurityException("Clave inválida");
+        PublicKey p=KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(data));
+        if(!(p instanceof java.security.interfaces.ECPublicKey))throw new GeneralSecurityException("No EC");
+        java.security.interfaces.ECPublicKey ec=(java.security.interfaces.ECPublicKey)p;
+        AlgorithmParameters params=AlgorithmParameters.getInstance("EC");params.init(new ECGenParameterSpec("secp256r1"));
+        ECParameterSpec expected=params.getParameterSpec(ECParameterSpec.class), actual=ec.getParams();
+        if(!actual.getCurve().equals(expected.getCurve())||!actual.getGenerator().equals(expected.getGenerator())||!actual.getOrder().equals(expected.getOrder())||actual.getCofactor()!=expected.getCofactor())throw new GeneralSecurityException("Curva inválida");
+        if(!Arrays.equals(p.getEncoded(),data))throw new GeneralSecurityException("Clave no canónica");return p;
+    }
+    static String code(PublicKey p){return B64.encodeToString(p.getEncoded());}
+    static PublicKey contact(String s) throws GeneralSecurityException {return publicKey(DEC.decode(s.trim()));}
+    static byte[] hash(byte[] b) throws GeneralSecurityException {return MessageDigest.getInstance("SHA-256").digest(b);}
+    static byte[] id(PublicKey p) throws GeneralSecurityException {return Arrays.copyOf(hash(p.getEncoded()),16);}
+    static String shortId(PublicKey p){try{return B64.encodeToString(id(p)).substring(0,10);}catch(Exception e){return "?";}}
+    static byte[] key(PrivateKey me,PublicKey other,byte[] header) throws GeneralSecurityException {
+        KeyAgreement ka=KeyAgreement.getInstance("ECDH");ka.init(me);ka.doPhase(other,true);byte[] secret=ka.generateSecret();
+        Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(new byte[32],"HmacSHA256"));byte[] prk=mac.doFinal(secret);
+        mac.init(new SecretKeySpec(prk,"HmacSHA256"));mac.update("EnlaceMesh-v2".getBytes(StandardCharsets.US_ASCII));mac.update(header);mac.update((byte)1);byte[] k=mac.doFinal();Arrays.fill(secret,(byte)0);Arrays.fill(prk,(byte)0);return k;
+    }
+    static final class Packet {
+        final UUID uid; final long created; final int kind; final PublicKey from; final byte[] to,nonce,header,body,raw;
+        Packet(UUID u,long t,int k,PublicKey f,byte[] d,byte[] n,byte[] h,byte[] b,byte[] r){uid=u;created=t;kind=k;from=f;to=d;nonce=n;header=h;body=b;raw=r;}
+        boolean live(long now){return created>=now-LIFE && created<=now+SKEW;}
+        boolean addressed(PublicKey p) throws GeneralSecurityException{return MessageDigest.isEqual(to,id(p));}
+    }
+    static Packet seal(KeyPair from,PublicKey to,int kind,byte[] body,long now) throws Exception {
+        if(kind!=1&&kind!=2||body.length==0||body.length>MAX_TEXT||kind==2&&body.length!=16)throw new IOException("Tamaño/tipo inválido");
+        UUID uid=UUID.randomUUID();byte[] nonce=new byte[12];RNG.nextBytes(nonce);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DataOutputStream d=new DataOutputStream(bytes);
+        d.writeByte(2);d.writeByte(kind);d.writeLong(uid.getMostSignificantBits());d.writeLong(uid.getLeastSignificantBits());d.writeLong(now);d.write(from.getPublic().getEncoded());d.write(id(to));d.write(nonce);d.flush();byte[] header=bytes.toByteArray();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(key(from.getPrivate(),to,header),"AES"),new GCMParameterSpec(128,nonce));c.updateAAD(header);d.write(c.doFinal(body));d.flush();return parse(bytes.toByteArray());
+    }
+    static Packet parse(byte[] raw) throws Exception {
+        if(raw.length<162||raw.length>MAX_PACKET)throw new IOException("Paquete inválido");
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(raw));if(in.readUnsignedByte()!=2)throw new IOException("Versión");int kind=in.readUnsignedByte();if(kind!=1&&kind!=2)throw new IOException("Tipo");
+        UUID u=new UUID(in.readLong(),in.readLong());long t=in.readLong();byte[] f=new byte[91],to=new byte[16],nonce=new byte[12];in.readFully(f);in.readFully(to);in.readFully(nonce);int h=raw.length-in.available();byte[] body=new byte[in.available()];in.readFully(body);
+        if(body.length<17||body.length>MAX_TEXT+16||kind==2&&body.length!=32)throw new IOException("Contenido inválido");return new Packet(u,t,kind,publicKey(f),to,nonce,Arrays.copyOf(raw,h),body,raw.clone());
+    }
+    static byte[] open(Packet p,KeyPair me,PublicKey other) throws Exception {
+        boolean incoming=p.addressed(me.getPublic())&&Arrays.equals(other.getEncoded(),p.from.getEncoded());
+        boolean outgoing=Arrays.equals(me.getPublic().getEncoded(),p.from.getEncoded())&&p.addressed(other);
+        if(!incoming&&!outgoing)throw new GeneralSecurityException("No destinatario");
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key(me.getPrivate(),other,p.header),"AES"),new GCMParameterSpec(128,p.nonce));c.updateAAD(p.header);return c.doFinal(p.body);
+    }
+    static byte[] uuid(UUID u){return java.nio.ByteBuffer.allocate(16).putLong(u.getMostSignificantBits()).putLong(u.getLeastSignificantBits()).array();}
+    static UUID uuid(byte[] b){java.nio.ByteBuffer v=java.nio.ByteBuffer.wrap(b);return new UUID(v.getLong(),v.getLong());}
+    static final class Queue {
+        final LinkedHashMap<UUID,Packet> entries=new LinkedHashMap<>();
+        void prune(long now){entries.values().removeIf(p->!p.live(now));}
+        boolean add(Packet p,long now){prune(now);if(!p.live(now)||entries.containsKey(p.uid)||entries.size()>=MAX_QUEUE)return false;entries.put(p.uid,p);return true;}
+    }
+    /** Legacy chunks remain wire compatible; fast inbox allows up to 244 bytes. */
+    static List<byte[]> chunks(byte[] frame){return chunks(frame,20);}
+    static List<byte[]> chunks(byte[] frame,int limit){if(frame.length==0||frame.length>MAX_PACKET+1||limit<20||limit>244)throw new IllegalArgumentException();int payload=limit-2;List<byte[]> out=new ArrayList<>();for(int i=0,n=0;i<frame.length;i+=payload,n++){int len=Math.min(payload,frame.length-i);byte[] b=new byte[len+2];b[0]=(byte)((i==0?1:0)|(i+len==frame.length?2:0));b[1]=(byte)n;System.arraycopy(frame,i,b,2,len);out.add(b);}return out;}
+    static final class Assembly {
+        ByteArrayOutputStream b;int next;
+        byte[] accept(byte[] part) throws IOException {return accept(part,20);}
+        byte[] accept(byte[] part,int limit) throws IOException {
+            try{if(part.length<3||part.length>limit||(part[0]&~3)!=0)throw new IOException("Fragmento");int flags=part[0],seq=part[1]&255;if((flags&1)!=0){if(seq!=0)throw new IOException("Inicio");b=new ByteArrayOutputStream();next=0;}if(b==null||seq!=next++)throw new IOException("Orden");b.write(part,2,part.length-2);if(b.size()>MAX_PACKET+1)throw new IOException("Límite");if((flags&2)!=0){byte[] result=b.toByteArray();b=null;return result;}return null;}catch(IOException e){b=null;throw e;}
+        }
+    }
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/PeerSchedule.java ==========
+package com.zg.enlacemesh;
+import java.util.*;
+/** Volatile per-neighbor knowledge. Only successful full GATT writes count. */
+final class PeerSchedule {
+    static final long REFRESH=120000;
+    final LinkedHashMap<String,LinkedHashMap<UUID,Long>> sent=new LinkedHashMap<>(16,.75f,true);
+    void mark(String peer,UUID id,long now){
+        if(!sent.containsKey(peer)&&sent.size()>=64)sent.remove(sent.keySet().iterator().next());
+        LinkedHashMap<UUID,Long> m=sent.computeIfAbsent(peer,k->new LinkedHashMap<>());
+        m.remove(id);m.put(id,now);while(m.size()>Mesh.MAX_QUEUE)m.remove(m.keySet().iterator().next());
+    }
+    List<Mesh.Packet> select(String peer,Collection<Mesh.Packet> packets,long now){
+        Map<UUID,Long> m=sent.get(peer);List<Mesh.Packet> due=new ArrayList<>();
+        for(Mesh.Packet p:packets){Long t=m==null?null:m.get(p.uid);if(t==null||now-t>=REFRESH)due.add(p);}
+        // Never-confirmed first, receipts before text, oldest first within each class.
+        due.sort(Comparator.<Mesh.Packet>comparingInt(p->m!=null&&m.containsKey(p.uid)?1:0).thenComparingInt(p->p.kind==2?0:1).thenComparingLong(p->p.created));
+        return new ArrayList<>(due.subList(0,Math.min(4,due.size())));
+    }
+    void clear(){sent.clear();}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/PullStream.java ==========
+package com.zg.enlacemesh;
+import java.util.*;
+/** One ordered GATT read stream. A subsequent read confirms the previous response;
+ * the client requests it only after successful assembly and local acceptance.
+ * No cursor or confirmation survives a disconnected session. */
+final class PullStream {
+    static final byte[] END={0};
+    final ArrayDeque<byte[]> frames=new ArrayDeque<>(),chunks=new ArrayDeque<>();
+    final int limit; byte[] current; boolean awaiting;
+    PullStream(List<byte[]> batch,int limit){this.limit=limit;for(byte[] f:batch)frames.add(f.clone());}
+    static boolean isEnd(byte[] b){return b.length==1&&b[0]==0;}
+    byte[] confirmPrevious(){if(!awaiting)return null;awaiting=false;chunks.removeFirst();if(!chunks.isEmpty())return null;byte[] done=current;current=null;return done;}
+    byte[] peek(){if(chunks.isEmpty()&&!frames.isEmpty()){current=frames.removeFirst();chunks.addAll(Mesh.chunks(current,limit));}return chunks.isEmpty()?END.clone():chunks.peekFirst().clone();}
+    void sentResponse(){if(!chunks.isEmpty())awaiting=true;}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/RadioPolicy.java ==========
+package com.zg.enlacemesh;
+/** Pure timing and transport policy; clock values are elapsed realtime milliseconds. */
+final class RadioPolicy {
+    static final long CONNECT=6000, DISCOVER=5000, MTU=3500, WRITE=4000, TOTAL=18000;
+    static final long MIN_GAP=1200, IDLE=7000, BUSY=1800, FAST_RETRY=120000, PEER_STALE=12000, INBOUND_STALE=24000;
+    static int chunkLimit(int mtu){return Math.max(20,Math.min(244,mtu-3));}
+    static long delay(boolean success,boolean busy,int failures,long jitter){return (success?(busy?BUSY:IDLE):Math.min(12000,1500L*(1L<<Math.min(3,Math.max(0,failures-1)))))+jitter;}
+    static long expedite(long now,long due,long lastFinish,int failures){return failures>0?due:Math.min(due,Math.max(now,lastFinish+MIN_GAP));}
+    static long remaining(long now,long start,long stage){return Math.max(0,Math.min(stage,TOTAL-(now-start)));}
+}
+
+
+========== ARCHIVO: app/src/main/java/com/zg/enlacemesh/Wire.java ==========
+package com.zg.enlacemesh;
+
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.*;
+import java.util.UUID;
+
+/** Protocol v1: bounded UTF-8 frames; receipt acknowledges in-memory acceptance. */
+public final class Wire {
+    public static final int MAX_BYTES = 8192;
+    static final int MAGIC = 0x454D3031;
+    public static final int MESSAGE = 1, ACK = 2;
+    public record Frame(int kind, UUID id, String text) {}
+    public static Frame message(String text) { return new Frame(MESSAGE, UUID.randomUUID(), text); }
+    public static Frame ack(UUID id) { return new Frame(ACK, id, ""); }
+    public static void write(DataOutputStream out, Frame frame) throws IOException {
+        if (frame == null || frame.id() == null || frame.text() == null) throw new IOException("Invalid frame");
+        byte[] body = frame.text().getBytes(StandardCharsets.UTF_8);
+        validate(frame.kind(), body.length);
+        out.writeInt(MAGIC); out.writeByte(frame.kind());
+        out.writeLong(frame.id().getMostSignificantBits()); out.writeLong(frame.id().getLeastSignificantBits());
+        out.writeInt(body.length); out.write(body); out.flush();
+    }
+    public static Frame read(DataInputStream in) throws IOException {
+        if (in.readInt() != MAGIC) throw new IOException("Invalid protocol");
+        int kind = in.readUnsignedByte(); UUID id = new UUID(in.readLong(), in.readLong());
+        int length = in.readInt(); validate(kind, length);
+        byte[] body = new byte[length]; in.readFully(body);
+        String value = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(body)).toString();
+        return new Frame(kind, id, value);
+    }
+    static void validate(int kind, int length) throws IOException {
+        if (kind != MESSAGE && kind != ACK) throw new IOException("Unknown frame type");
+        if (length < 0 || length > MAX_BYTES || (kind == ACK && length != 0) || (kind == MESSAGE && length == 0)) throw new IOException("Invalid frame length");
+    }
+}
+
+
+========== ARCHIVO: app/src/main/res/drawable/ic_mesh.xml ==========
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#101B20" android:pathData="M0,0H108V108H0Z"/>
+<path android:strokeColor="#71E5C0" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M30,35L77,35L54,76Z" android:fillColor="#00000000"/>
+<path android:fillColor="#71E5C0" android:pathData="M30,25a10,10 0,1 0,0 20a10,10 0,1 0,0 -20M77,25a10,10 0,1 0,0 20a10,10 0,1 0,0 -20M54,66a10,10 0,1 0,0 20a10,10 0,1 0,0 -20"/>
+</vector>
+
+
+========== ARCHIVO: app/src/main/res/values/styles.xml ==========
+<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+<item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#101B20</item><item name="android:navigationBarColor">#101B20</item><item name="android:windowBackground">#101B20</item><item name="android:colorAccent">#71E5C0</item><item name="android:windowActionModeOverlay">true</item>
+</style></resources>
+
+
+========== ARCHIVO: build.gradle ==========
+plugins { id 'com.android.application' version '8.13.2' apply false }
+
+
+========== ARCHIVO: settings.gradle ==========
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+rootProject.name = 'EnlaceMesh'
+include ':app'
+
+
+========== ARCHIVO: tests/MeshTest.java ==========
+package com.zg.enlacemesh;
+import java.security.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+public final class MeshTest {
+    static int count;
+    static void check(boolean v,String name){if(!v)throw new AssertionError(name);System.out.println("PASS "+name);count++;}
+    interface Checked {void run() throws Exception;}
+    static void rejects(Checked f,String name){try{f.run();throw new AssertionError(name);}catch(Exception e){check(true,name);}}
+    static byte[] reconstruct(byte[] b) throws Exception {Mesh.Assembly a=new Mesh.Assembly();byte[] result=null;for(byte[] p:Mesh.chunks(b))result=a.accept(p);return result;}
+    public static void main(String[] args) throws Exception {
+        KeyPair a=Mesh.identity(),b=Mesh.identity(),c=Mesh.identity();long now=System.currentTimeMillis();byte[] text="Hola desde otro barrio 🌎".getBytes(StandardCharsets.UTF_8);
+        check(Arrays.equals(Mesh.contact(Mesh.code(a.getPublic())).getEncoded(),a.getPublic().getEncoded()),"contact code roundtrip");
+        Mesh.Packet p=Mesh.seal(a,c.getPublic(),1,text,now);
+        check(Arrays.equals(Mesh.open(p,c,a.getPublic()),text),"recipient decrypts");
+        check(Arrays.equals(Mesh.open(p,a,c.getPublic()),text),"sender history decrypts");
+        rejects(()->Mesh.open(p,b,a.getPublic()),"relay cannot decrypt");
+        rejects(()->Mesh.open(p,c,b.getPublic()),"wrong sender rejected");
+        byte[] changed=p.raw.clone();changed[changed.length-1]^=1;byte[] cipherTamper=changed;rejects(()->Mesh.open(Mesh.parse(cipherTamper),c,a.getPublic()),"ciphertext tamper rejected");
+        changed=p.raw.clone();changed[25]^=1;byte[] headerTamper=changed;rejects(()->Mesh.open(Mesh.parse(headerTamper),c,a.getPublic()),"header tamper rejected");
+        Mesh.Queue qa=new Mesh.Queue(),qb=new Mesh.Queue(),qc=new Mesh.Queue();
+        check(qa.add(p,now),"A queues while offline");
+        Mesh.Packet relayed=Mesh.parse(reconstruct(p.raw));check(qb.add(relayed,now),"B stores after meeting A");
+        check(!qb.add(relayed,now),"B rejects duplicate");
+        Mesh.Packet received=Mesh.parse(reconstruct(qb.entries.get(p.uid).raw));check(qc.add(received,now+60000),"C receives later from B with no A-C link");
+        check(Arrays.equals(Mesh.open(received,c,a.getPublic()),text),"C decrypts multi-hop message");
+        Mesh.Packet ack=Mesh.seal(c,a.getPublic(),2,Mesh.uuid(received.uid),now+60000);check(qb.add(Mesh.parse(reconstruct(ack.raw)),now+60000),"B stores return receipt");
+        Mesh.Packet ackAtA=Mesh.parse(reconstruct(qb.entries.get(ack.uid).raw));check(Mesh.uuid(Mesh.open(ackAtA,a,c.getPublic())).equals(p.uid),"A verifies final receipt");
+        rejects(()->Mesh.open(ack,b,c.getPublic()),"B cannot read receipt");
+        check(!p.live(now+Mesh.LIFE+1),"expiry enforced");qb.prune(now+Mesh.LIFE+60001);check(qb.entries.isEmpty(),"expired queue cleared");
+        Mesh.Packet future=Mesh.seal(a,c.getPublic(),1,text,now+Mesh.SKEW+1);check(!qa.add(future,now),"future packet rejected");
+        byte[] max=new byte[Mesh.MAX_TEXT];Arrays.fill(max,(byte)7);Mesh.Packet big=Mesh.seal(a,c.getPublic(),1,max,now);check(Arrays.equals(reconstruct(big.raw),big.raw),"maximum payload fragmentation");
+        rejects(()->Mesh.seal(a,c.getPublic(),1,new byte[513],now),"oversized text rejected");
+        rejects(()->new Mesh.Assembly().accept(new byte[]{0,1,1}),"missing first fragment rejected");
+        Mesh.Assembly asm=new Mesh.Assembly();List<byte[]> chunks=Mesh.chunks(big.raw);asm.accept(chunks.get(0));rejects(()->asm.accept(chunks.get(2)),"out-of-order fragment rejected");
+        check(Arrays.equals(reconstruct(a.getPublic().getEncoded()),a.getPublic().getEncoded()),"identity fragmentation");
+        rejects(()->Mesh.parse(new byte[1025]),"oversized wire rejected");
+        rejects(()->Mesh.contact("bad"),"invalid contact rejected");
+        check(!Arrays.equals(Mesh.seal(a,c.getPublic(),1,text,now).raw,p.raw),"randomized encryption");
+        Mesh.Queue bounded=new Mesh.Queue();for(int i=0;i<Mesh.MAX_QUEUE;i++)bounded.add(Mesh.seal(a,c.getPublic(),1,text,now),now);check(bounded.entries.size()==Mesh.MAX_QUEUE&&!bounded.add(p,now),"queue bound enforced");
+        System.out.println("PASS "+count+"/"+count);
+    }
+}
+
+
+========== ARCHIVO: tests/PeerScheduleTest.java ==========
+package com.zg.enlacemesh;
+import java.util.*;
+import java.security.*;
+public class PeerScheduleTest {
+ static int n;static void check(boolean b,String s){if(!b)throw new AssertionError(s);n++;System.out.println("PASS "+s);}
+ public static void main(String[] args)throws Exception{
+ KeyPair a=Mesh.identity(),b=Mesh.identity();long t=System.currentTimeMillis();
+ Mesh.Packet old=Mesh.seal(a,b.getPublic(),1,new byte[]{1},t), newer=Mesh.seal(a,b.getPublic(),1,new byte[]{2},t+1),ack=Mesh.seal(a,b.getPublic(),2,Mesh.uuid(old.uid),t+2);
+ List<Mesh.Packet> all=Arrays.asList(old,newer,ack);PeerSchedule s=new PeerSchedule();
+ check(s.select("x",all,0).get(0)==ack,"receipt first");
+ check(s.select("x",all,0).get(1)==old,"oldest unsent first");
+ check(s.select("x",all,1).contains(old),"selection without confirmation does not suppress retries");
+ s.mark("x",old.uid,2);check(!s.select("x",all,3).contains(old),"confirmed neighbor transfer suppressed");
+ check(s.select("y",all,3).contains(old),"other relay unaffected");
+ check(s.select("x",all,120002).contains(old),"periodic recovery refresh");
+ check(s.select("x",all,120002).get(2)==old,"fresh work before refresh");
+ s.clear();check(s.select("x",all,4).contains(old),"pause resets volatile cache");
+ for(int i=0;i<65;i++)s.mark("peer"+i,old.uid,0);check(s.sent.size()==64,"bounded peers");
+ for(int i=0;i<170;i++)s.mark("peer64",UUID.randomUUID(),0);check(s.sent.get("peer64").size()==160,"bounded packet knowledge");
+ System.out.println("PASS "+n+"/10 scheduler");
+ }
+}
+
+========== ARCHIVO: tests/PullStreamTest.java ==========
+package com.zg.enlacemesh;
+import java.util.*;
+import java.security.*;
+import java.nio.charset.StandardCharsets;
+public class PullStreamTest {
+ static int n; static void check(boolean ok,String s){if(!ok)throw new AssertionError(s);n++;System.out.println("PASS "+s);}
+ static byte[] wrap(int kind,byte[] body){byte[] b=new byte[body.length+1];b[0]=(byte)kind;System.arraycopy(body,0,b,1,body.length);return b;}
+ static List<byte[]> drain(PullStream p,int limit)throws Exception{List<byte[]> got=new ArrayList<>(),confirmed=new ArrayList<>();Mesh.Assembly a=new Mesh.Assembly();for(int i=0;i<1000;i++){byte[] c=p.confirmPrevious();if(c!=null)confirmed.add(c);byte[] b=p.peek();p.sentResponse();if(PullStream.isEnd(b)){check(a.b==null,"no partial frame at end "+limit);check(got.size()==confirmed.size(),"every accepted frame confirmed "+limit);for(int j=0;j<got.size();j++)check(Arrays.equals(got.get(j),confirmed.get(j)),"exact confirmation "+limit+"/"+j);return got;}byte[] f=a.accept(b,limit);if(f!=null)got.add(f);}throw new AssertionError("unbounded stream");}
+ public static void main(String[] args)throws Exception{
+ byte[] a=new byte[92],b=new byte[750];new Random(12).nextBytes(a);new Random(13).nextBytes(b);
+ for(int limit:new int[]{20,244}){List<byte[]> got=drain(new PullStream(Arrays.asList(a,b),limit),limit);check(got.size()==2&&Arrays.equals(got.get(0),a)&&Arrays.equals(got.get(1),b),"ordered transfer "+limit);}
+ PullStream p=new PullStream(Arrays.asList(b),244);byte[] first=p.peek();check(Arrays.equals(first,p.peek()),"response failure leaves cursor unchanged");check(p.confirmPrevious()==null,"no confirmation before response");p.sentResponse();check(p.confirmPrevious()==null,"partial frame not confirmed");check(!Arrays.equals(first,p.peek()),"next fragment after read");
+ PullStream interrupted=new PullStream(Arrays.asList(a),244);interrupted.peek();interrupted.sentResponse();check(Arrays.equals(a,new Mesh.Assembly().accept(new PullStream(Arrays.asList(a),244).peek(),244)),"fresh session retries full unconfirmed frame");
+ PullStream empty=new PullStream(Collections.emptyList(),20);check(PullStream.isEnd(empty.peek()),"empty stream ends");empty.sentResponse();check(empty.confirmPrevious()==null,"end does not confirm packet");
+ KeyPair alice=Mesh.identity(),bob=Mesh.identity();long t=System.currentTimeMillis();Mesh.Packet msg=Mesh.seal(alice,bob.getPublic(),1,"hola".getBytes(StandardCharsets.UTF_8),t);check(Arrays.equals(Mesh.open(msg,bob,alice.getPublic()),"hola".getBytes(StandardCharsets.UTF_8)),"server accepts outgoing encrypted message");Mesh.Packet ack=Mesh.seal(bob,alice.getPublic(),2,Mesh.uuid(msg.uid),t);List<byte[]> response=drain(new PullStream(Arrays.asList(wrap(0,bob.getPublic().getEncoded()),wrap(1,ack.raw)),244),244);Mesh.Packet received=Mesh.parse(Arrays.copyOfRange(response.get(1),1,response.get(1).length));check(Arrays.equals(Mesh.open(received,alice,bob.getPublic()),Mesh.uuid(msg.uid)),"final recipient receipt returns in same simulated session");
+ System.out.println("PASS "+n+"/"+n+" pull stream");
+ }
+}
+
+
+========== ARCHIVO: tests/RadioPolicyTest.java ==========
+package com.zg.enlacemesh;
+import java.util.*;
+public class RadioPolicyTest {
+ static int n; static void check(boolean b,String s){if(!b)throw new AssertionError(s);n++;System.out.println("PASS "+s);}
+ static byte[] assemble(byte[] frame,int limit)throws Exception{Mesh.Assembly a=new Mesh.Assembly();byte[] out=null;for(byte[] b:Mesh.chunks(frame,limit))out=a.accept(b,limit);return out;}
+ public static void main(String[] args)throws Exception{
+ byte[] frame=new byte[1025];new Random(5).nextBytes(frame);
+ for(int limit:new int[]{20,21,64,182,244})check(Arrays.equals(frame,assemble(frame,limit)),"round trip block "+limit);
+ check(Mesh.chunks(new byte[92],244).size()==1,"identity one fast write");
+ check(Mesh.chunks(new byte[200],20).size()==12&&Mesh.chunks(new byte[200],244).size()==1,"200-byte frame 12 to 1 writes");
+ check(RadioPolicy.chunkLimit(23)==20,"legacy MTU");check(RadioPolicy.chunkLimit(247)==244,"negotiated MTU");check(RadioPolicy.chunkLimit(517)==244,"Android 14 MTU capped");
+ try{new Mesh.Assembly().accept(Mesh.chunks(frame,244).get(0));throw new AssertionError("legacy accepted fast chunk");}catch(java.io.IOException expected){check(true,"legacy inbox rejects oversize");}
+ check(RadioPolicy.remaining(0,0,RadioPolicy.CONNECT)==6000,"connect timeout");check(RadioPolicy.remaining(17000,0,4000)==1000,"absolute deadline limits write");check(RadioPolicy.remaining(19000,0,4000)==0,"expired deadline");
+ check(RadioPolicy.delay(false,false,1,250)==1750,"first retry jitter");check(RadioPolicy.delay(false,false,4,250)==12250,"bounded backoff");check(RadioPolicy.delay(false,false,8,250)==12250,"backoff cap");
+ check(RadioPolicy.expedite(1000,8000,500,0)==1700,"urgent respects gap");check(RadioPolicy.expedite(1000,8000,500,1)==8000,"urgent respects failure backoff");
+ check(RadioPolicy.delay(true,false,0,250)>RadioPolicy.delay(true,true,0,250),"idle peers polled less often");
+ System.out.println("PASS "+n+"/"+n+" radio policy");
+ }
+}
+
+
+========== ARCHIVO: tests/WireTest.java ==========
+package com.zg.enlacemesh;
+import java.io.*;
+import java.util.*;
+public class WireTest {
+ static int count=0;
+ static void check(boolean value){if(!value)throw new AssertionError();count++;}
+ static byte[] encode(Wire.Frame f)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();Wire.write(new DataOutputStream(b),f);return b.toByteArray();}
+ static Wire.Frame decode(byte[] b)throws IOException{return Wire.read(new DataInputStream(new ByteArrayInputStream(b)));}
+ interface Task{void run()throws Exception;}
+ static void reject(Task t)throws Exception{try{t.run();throw new AssertionError("accepted invalid input");}catch(IOException expected){count++;}}
+ public static void main(String[] args)throws Exception{
+   Wire.Frame f=Wire.message("Hola Santa Marta 🌊 ñ");byte[] b=encode(f);
+   check(decode(b).equals(f));check(decode(encode(Wire.ack(f.id()))).equals(Wire.ack(f.id())));
+   check(decode(encode(Wire.message("x".repeat(8192)))).text().length()==8192);
+   reject(()->encode(Wire.message("x".repeat(8193))));reject(()->encode(Wire.message("")));
+   reject(()->encode(new Wire.Frame(2,f.id(),"x")));reject(()->encode(new Wire.Frame(3,f.id(),"x")));
+   reject(()->decode(Arrays.copyOf(b,b.length-1)));byte[] bad=b.clone();bad[0]=0;reject(()->decode(bad));
+   byte[] invalid=b.clone();invalid[21]=127;reject(()->decode(invalid));byte[] malformed=b.clone();malformed[25]=(byte)0xff;reject(()->decode(malformed));
+   ByteArrayOutputStream stream=new ByteArrayOutputStream();stream.write(b);stream.write(encode(Wire.ack(f.id())));DataInputStream in=new DataInputStream(new ByteArrayInputStream(stream.toByteArray()));check(Wire.read(in).equals(f));check(Wire.read(in).equals(Wire.ack(f.id())));
+   System.out.println("PASS: "+count+" protocol assertions");
+ }
+}
+
+
+========== ARCHIVO: tests/result.txt ==========
+PASS: 13 protocol assertions
+PASS contact code roundtrip
+PASS recipient decrypts
+PASS sender history decrypts
+PASS relay cannot decrypt
+PASS wrong sender rejected
+PASS ciphertext tamper rejected
+PASS header tamper rejected
+PASS A queues while offline
+PASS B stores after meeting A
+PASS B rejects duplicate
+PASS C receives later from B with no A-C link
+PASS C decrypts multi-hop message
+PASS B stores return receipt
+PASS A verifies final receipt
+PASS B cannot read receipt
+PASS expiry enforced
+PASS expired queue cleared
+PASS future packet rejected
+PASS maximum payload fragmentation
+PASS oversized text rejected
+PASS missing first fragment rejected
+PASS out-of-order fragment rejected
+PASS identity fragmentation
+PASS oversized wire rejected
+PASS invalid contact rejected
+PASS randomized encryption
+PASS queue bound enforced
+PASS 27/27
+PASS receipt first
+PASS oldest unsent first
+PASS selection without confirmation does not suppress retries
+PASS confirmed neighbor transfer suppressed
+PASS other relay unaffected
+PASS periodic recovery refresh
+PASS fresh work before refresh
+PASS pause resets volatile cache
+PASS bounded peers
+PASS bounded packet knowledge
+PASS 10/10 scheduler
+PASS round trip block 20
+PASS round trip block 21
+PASS round trip block 64
+PASS round trip block 182
+PASS round trip block 244
+PASS identity one fast write
+PASS 200-byte frame 12 to 1 writes
+PASS legacy MTU
+PASS negotiated MTU
+PASS Android 14 MTU capped
+PASS legacy inbox rejects oversize
+PASS connect timeout
+PASS absolute deadline limits write
+PASS expired deadline
+PASS first retry jitter
+PASS bounded backoff
+PASS backoff cap
+PASS urgent respects gap
+PASS urgent respects failure backoff
+PASS idle peers polled less often
+PASS 20/20 radio policy
+PASS no partial frame at end 20
+PASS every accepted frame confirmed 20
+PASS exact confirmation 20/0
+PASS exact confirmation 20/1
+PASS ordered transfer 20
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS ordered transfer 244
+PASS response failure leaves cursor unchanged
+PASS no confirmation before response
+PASS partial frame not confirmed
+PASS next fragment after read
+PASS fresh session retries full unconfirmed frame
+PASS empty stream ends
+PASS end does not confirm packet
+PASS server accepts outgoing encrypted message
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS final recipient receipt returns in same simulated session
+PASS 23/23 pull stream
+
+
+========== ARCHIVO: tests/test-protocol.ps1 ==========
+$ErrorActionPreference = 'Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
+$out = Join-Path ([System.IO.Path]::GetTempPath()) ('enlace-test-' + [guid]::NewGuid())
+New-Item -ItemType Directory $out | Out-Null
+try {
+    javac -d $out app/src/main/java/com/zg/enlacemesh/Wire.java app/src/main/java/com/zg/enlacemesh/Mesh.java app/src/main/java/com/zg/enlacemesh/PeerSchedule.java tests/WireTest.java tests/MeshTest.java tests/PeerScheduleTest.java app/src/main/java/com/zg/enlacemesh/RadioPolicy.java tests/RadioPolicyTest.java app/src/main/java/com/zg/enlacemesh/PullStream.java tests/PullStreamTest.java
+    if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
+    java -cp $out com.zg.enlacemesh.WireTest
+    if ($LASTEXITCODE -ne 0) { throw 'Protocol tests failed' }
+    java -cp $out com.zg.enlacemesh.MeshTest
+    if ($LASTEXITCODE -ne 0) { throw 'Mesh tests failed' }
+    java -cp $out com.zg.enlacemesh.PeerScheduleTest
+    if ($LASTEXITCODE -ne 0) { throw 'Scheduler tests failed' }
+    java -cp $out com.zg.enlacemesh.RadioPolicyTest
+    if ($LASTEXITCODE -ne 0) { throw 'Radio tests failed' }
+    java -cp $out com.zg.enlacemesh.PullStreamTest
+    if ($LASTEXITCODE -ne 0) { throw 'Bidirectional stream tests failed' }
+} finally { Remove-Item -Recurse -Force $out }
+
+
+========== PRUEBAS REEJECUTADAS DURANTE TRASPASO ==========
+PASS: 13 protocol assertions
+PASS contact code roundtrip
+PASS recipient decrypts
+PASS sender history decrypts
+PASS relay cannot decrypt
+PASS wrong sender rejected
+PASS ciphertext tamper rejected
+PASS header tamper rejected
+PASS A queues while offline
+PASS B stores after meeting A
+PASS B rejects duplicate
+PASS C receives later from B with no A-C link
+PASS C decrypts multi-hop message
+PASS B stores return receipt
+PASS A verifies final receipt
+PASS B cannot read receipt
+PASS expiry enforced
+PASS expired queue cleared
+PASS future packet rejected
+PASS maximum payload fragmentation
+PASS oversized text rejected
+PASS missing first fragment rejected
+PASS out-of-order fragment rejected
+PASS identity fragmentation
+PASS oversized wire rejected
+PASS invalid contact rejected
+PASS randomized encryption
+PASS queue bound enforced
+PASS 27/27
+PASS receipt first
+PASS oldest unsent first
+PASS selection without confirmation does not suppress retries
+PASS confirmed neighbor transfer suppressed
+PASS other relay unaffected
+PASS periodic recovery refresh
+PASS fresh work before refresh
+PASS pause resets volatile cache
+PASS bounded peers
+PASS bounded packet knowledge
+PASS 10/10 scheduler
+PASS round trip block 20
+PASS round trip block 21
+PASS round trip block 64
+PASS round trip block 182
+PASS round trip block 244
+PASS identity one fast write
+PASS 200-byte frame 12 to 1 writes
+PASS legacy MTU
+PASS negotiated MTU
+PASS Android 14 MTU capped
+PASS legacy inbox rejects oversize
+PASS connect timeout
+PASS absolute deadline limits write
+PASS expired deadline
+PASS first retry jitter
+PASS bounded backoff
+PASS backoff cap
+PASS urgent respects gap
+PASS urgent respects failure backoff
+PASS idle peers polled less often
+PASS 20/20 radio policy
+PASS no partial frame at end 20
+PASS every accepted frame confirmed 20
+PASS exact confirmation 20/0
+PASS exact confirmation 20/1
+PASS ordered transfer 20
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS ordered transfer 244
+PASS response failure leaves cursor unchanged
+PASS no confirmation before response
+PASS partial frame not confirmed
+PASS next fragment after read
+PASS fresh session retries full unconfirmed frame
+PASS empty stream ends
+PASS end does not confirm packet
+PASS server accepts outgoing encrypted message
+PASS no partial frame at end 244
+PASS every accepted frame confirmed 244
+PASS exact confirmation 244/0
+PASS exact confirmation 244/1
+PASS final recipient receipt returns in same simulated session
+PASS 23/23 pull stream
