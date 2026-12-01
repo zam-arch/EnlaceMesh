@@ -5,7 +5,7 @@ import java.util.*;
 
 /** Local, aggregate diagnostics. Never stores message text, keys or peer addresses. */
 final class AuditBook {
-    int sessions, failures, timeouts, framesSent, framesAccepted, framesRejected, queued, received, receipts, relayed, pingAnswers, pingTimeouts;
+    int sessions, failures, timeouts, framesSent, framesAccepted, framesRejected, queued, received, receipts, relayed, pingAnswers, pingTimeouts, pingSent, pongSent, unknownPing, noPull, overlaps;
     void event(String s){
         if(s.startsWith("Red activa · enviados"))sessions++;
         else if(s.startsWith("Tiempo agotado")){failures++;timeouts++;}
@@ -15,9 +15,14 @@ final class AuditBook {
         else if(s.equals("Recibo final validado"))receipts++;
         else if(s.equals("Paquete de retransmisión guardado"))relayed++;
         else if(s.startsWith("PONG autenticado"))pingAnswers++;
+        else if(s.equals("PING confirmado por GATT"))pingSent++;
+        else if(s.equals("PONG confirmado por GATT"))pongSent++;
+        else if(s.startsWith("PING no verificado"))unknownPing++;
+        else if(s.startsWith("PULL no disponible"))noPull++;
+        else if(s.startsWith("Sesiones simultáneas BLE"))overlaps++;
         else if(s.startsWith("Ping sin respuesta"))pingTimeouts++;
     }
-    String report(){return "Sesiones BLE completas: "+sessions+"\nFallos BLE observados: "+failures+" (plazos: "+timeouts+")\nTramas salientes confirmadas por GATT: "+framesSent+"\nTramas entrantes aceptadas: "+framesAccepted+" · rechazadas: "+framesRejected+"\nTextos encolados: "+queued+" · recibidos: "+received+"\nRecibos finales autenticados: "+receipts+"\nPaquetes de retransmisión guardados: "+relayed+"\nPong autenticados: "+pingAnswers+" · vencidos: "+pingTimeouts;}
+    String report(){return "Sesiones BLE completas: "+sessions+"\nFallos BLE observados: "+failures+" (plazos: "+timeouts+")\nTramas salientes confirmadas por GATT: "+framesSent+"\nTramas entrantes aceptadas: "+framesAccepted+" · rechazadas: "+framesRejected+"\nTextos encolados: "+queued+" · recibidos: "+received+"\nRecibos finales autenticados: "+receipts+"\nPaquetes de retransmisión guardados: "+relayed+"\nPong autenticados: "+pingAnswers+" · vencidos: "+pingTimeouts+"\nPING/PONG confirmados por GATT: "+pingSent+" / "+pongSent+" · PING de contacto no guardado: "+unknownPing+"\nSesiones sin PULL: "+noPull+" · solapamientos observados: "+overlaps;}
     static String selfTest(){
         StringBuilder result=new StringBuilder();
         try {

@@ -9,7 +9,8 @@ final class PingBook {
     static final long TIMEOUT=60_000, INTERVAL=5_000;
     final LinkedHashMap<UUID,Mesh.Packet> queue=new LinkedHashMap<>();
     final LinkedHashMap<UUID,Long> seen=new LinkedHashMap<>();
-    final PeerSchedule schedule=new PeerSchedule();
+    final PeerSchedule schedule=new PeerSchedule(5000);
+    int expiredCount;
     PublicKey target;
     UUID request;
     byte[] token;
@@ -17,7 +18,7 @@ final class PingBook {
     boolean pending, timedOut;
 
     void prune(long wall){queue.values().removeIf(p->!p.live(wall));seen.values().removeIf(t->t<wall);}
-    boolean expire(long elapsed){if(pending&&elapsed-started>=TIMEOUT){pending=false;timedOut=true;queue.remove(request);return true;}return false;}
+    boolean expire(long elapsed){if(pending&&elapsed-started>=TIMEOUT){pending=false;timedOut=true;expiredCount++;queue.remove(request);return true;}return false;}
     boolean start(KeyPair me,PublicKey peer,long wall,long elapsed) throws Exception {
         expire(elapsed);prune(wall);
         if(pending||elapsed-lastStart<INTERVAL||queue.size()>=CAP||Arrays.equals(me.getPublic().getEncoded(),peer.getEncoded()))return false;

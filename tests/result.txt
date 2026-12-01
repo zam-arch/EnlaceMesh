@@ -115,11 +115,29 @@ PASS control body size strict
 PASS restart resets ephemeral result
 PASS 30/30 PingBook
 PASS aggregate counters distinguish transport and final receipts
-PASS cifrado y descifrado sint?tico
-PASS rechazo de manipulaci?n
-PASS deduplicaci?n de texto
-PASS fragmentaci?n BLE sint?tica
+PASS cifrado y descifrado sintético
+PASS rechazo de manipulación
+PASS deduplicación de texto
+PASS fragmentación BLE sintética
 PASS ping A-B-C simulado
-5/5 comprobaciones sint?ticas. No prueban radio f?sica, alcance ni seguridad completa.
+5/5 comprobaciones sintéticas. No prueban radio física, alcance ni seguridad completa.
 PASS runtime self-test succeeds
 PASS local audit distinguishes authenticated text from opaque relay
+PASS idle control leaves four data slots and transit still travels
+PASS endpoint history never forwarded
+PASS start with 96 stored packets
+PASS PING reserves first slot under full backlog
+PASS three text slots preserved
+PASS control retry rate bounded
+PASS control retry before timeout
+PASS new relay immediately eligible
+PASS B stores probe
+PASS relay sends control even under backlog
+PASS C replies
+PASS PONG reserves return slot
+PASS authenticated answer independent of backlog
+PASS second ping starts
+PASS expiry counted once even when status expires it
+PASS overlap defers outgoing with wider random delay
+PASS audit distinguishes transport from authenticated response
+PASS 17/17 BatchPolicy

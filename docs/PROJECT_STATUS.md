@@ -1,3 +1,7 @@
+# v0.2.7 — corrección de latencia y Ping Mesh
+
+Prueba física v0.2.6: 16 sesiones BLE completas, 12 fallos (8 plazos), 28 recibos finales registrados, 0 PONG autenticados y 93/160 paquetes. Se identificó inanición del control cuando cuatro paquetes de datos llenan el lote. Ahora se reserva un turno para control pendiente y quedan tres para texto/recibos; cuando no hay control pendiente se usan cuatro. El historial destinado al propio nodo no se reenvía; sigue guardado. Reintento de control cada 5 s por vecino, sin cambiar el reintento de texto de 120 s. El tiempo máximo del ping sigue en 60 s. Auditoría separa confirmaciones GATT de PONG autenticado, registra ausencia de PULL, contactos no guardados y solapamientos. Tras solapamiento se amplía aleatoriamente la espera saliente a 2.5–6.5 s; no garantiza eliminar colisiones. La falta de PULL puede deberse a versión diferente o descubrimiento/caché GATT; no se confirma su causa. Actualizar ambos teléfonos, conservar datos y firma, pausar y reactivar Bluetooth si PULL sigue ausente. Probar 3 pings con cola cargada, 5 textos por sentido y copiar auditoría de ambos. No se han ejecutado pruebas físicas ni compilación Android de esta versión en este entorno. No se cambia formato de paquetes, identidad ni interfaz. La cola persistente sigue limitada a 160 paquetes y 48 h; no se ha resuelto la saturación de almacenamiento ni se ha validado alcance urbano.
+
 # Estado v0.2.6
 
 - Base v0.2.5, commit 10968f8. Rediseño de chats y auditoría técnica local. No se modificó el protocolo BLE/Mesh ni la identidad.
